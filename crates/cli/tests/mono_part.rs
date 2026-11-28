@@ -4,6 +4,7 @@
 //! 誤り入りの MIDI は T1 と同じ道具（`make_error_midi`）で作り、`engine` の流し込み（`RunMode::Feed`）で採点する。
 //! 期待値は、採点の仕様 v0 の 9-2 の表の行（T1 の同じ行）を、この曲の音の並びに当てはめて手で決めた。
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
@@ -12,7 +13,7 @@ use etudition_core::expand::{Expansion, check_playable, expand};
 use etudition_core::meter::Meter;
 use etudition_core::rules::RULES_V0;
 use etudition_core::score::read_score;
-use etudition_core::scoring::RunResult;
+use etudition_core::scoring::{RunResult, TimingResult};
 use etudition_core::timing::{Tempo, Timing};
 use etudition_engine::input::FileInput;
 use etudition_engine::record::{RecordStatus, score_hash};
@@ -109,6 +110,18 @@ const CASES: &[Case] = &[
             by: (1, 4),
         }],
         (0, 8, 0, 8),
+    ),
+    (
+        "wrong-pitch-and-late",
+        "ST-19",
+        &[
+            ErrorKind::Pitch { index: 3, delta: 1 },
+            ErrorKind::Shift {
+                index: Some(3),
+                by: (1, 4),
+            },
+        ],
+        (1, 1, 0, 8),
     ),
     (
         "no-note-off",
@@ -220,5 +233,45 @@ fn same_input_same_output_on_a_single_line() {
         assert_eq!(saved["duration"]["q"], items.duration.q, "{name}");
         assert_eq!(json["result"]["passed"], a.passed.unwrap(), "{name}");
     }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+fn code(t: TimingResult) -> &'static str {
+    match t {
+        TimingResult::Within => "=",
+        TimingResult::Early => "<",
+        TimingResult::Late => ">",
+        TimingResult::NotJudged => "-",
+    }
+}
+
+/// AC-29 の AC-07：点数の控え（insta）。別のプロセスで流しても、控えと一致する（T1 の控えと同じ形）。
+#[test]
+fn scores_match_the_snapshot_on_a_single_line() {
+    let base = tmp("snapshot");
+    let mut out = String::new();
+    for (name, _, errors, _) in CASES {
+        let (r, _) = run(name, errors, &base.join(name));
+        let i = r.items.unwrap();
+        let notes: Vec<String> = r
+            .notes
+            .iter()
+            .map(|n| format!("{:?}{}{:?}", n.pitch, code(n.timing), n.duration))
+            .collect();
+        let _ = writeln!(
+            out,
+            "{} {:?}@{} q=({},{},{}) passed={} extras={} | {}",
+            name,
+            r.end.kind,
+            r.end.at_ns,
+            i.pitch.q,
+            i.timing.q,
+            i.duration.q,
+            r.passed.unwrap(),
+            r.extras.len(),
+            notes.join(" ")
+        );
+    }
+    insta::assert_snapshot!(out);
     let _ = std::fs::remove_dir_all(&base);
 }
