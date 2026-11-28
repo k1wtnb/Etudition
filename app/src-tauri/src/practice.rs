@@ -596,12 +596,10 @@ mod tests {
         // 3項目それぞれの点数が届く（楽譜どおりの入力なので誤りは 0）
         for item in ["pitch", "timing", "duration"] {
             let v = &ended["result"]["items"][item];
+            // T1 はお手本の音が 10。満点は 1_000_000
             assert_eq!(v["errors"], 0, "{item}: {ended}");
-            assert!(
-                v["denominator"].as_u64().is_some_and(|d| d > 0),
-                "{item}: {ended}"
-            );
-            assert!(v["q"].is_u64(), "{item}: {ended}");
+            assert_eq!(v["denominator"], 10, "{item}: {ended}");
+            assert_eq!(v["q"], 1_000_000, "{item}: {ended}");
         }
         // 「記録できなかった」の知らせ（画面は outcome.ts でこれを示す。outcome.test.ts）
         assert_eq!(ended["record"]["status"], "failed", "{ended}");
