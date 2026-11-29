@@ -72,12 +72,8 @@ fn check_piece(dir: &Path) {
     let mid_path = one_file(dir, &["mid"]);
     let loaded = read_score(&std::fs::read(&xml_path).unwrap()).expect("楽譜を読めない");
     let e = expand(&loaded.score);
-    check_playable(&e).unwrap_or_else(|issues| {
-        panic!(
-            "{}：採点に使えない楽譜: {issues:?}",
-            xml_path.display()
-        )
-    });
+    check_playable(&e)
+        .unwrap_or_else(|issues| panic!("{}：採点に使えない楽譜: {issues:?}", xml_path.display()));
     let mut score: Vec<(Quarters, i32)> = e.sounding.iter().map(|n| (n.start, n.pitch)).collect();
     score.sort();
     let midi = midi_onsets(&std::fs::read(&mid_path).unwrap());
@@ -103,8 +99,8 @@ fn check_piece(dir: &Path) {
 #[test]
 #[ignore = "手元の試験曲のフォルダが要る（ETUDITION_LOCAL_PIECES）"]
 fn local_pieces_match_their_midi() {
-    let dirs = std::env::var_os(VAR)
-        .unwrap_or_else(|| panic!("環境変数 {VAR} に、曲のフォルダを渡す"));
+    let dirs =
+        std::env::var_os(VAR).unwrap_or_else(|| panic!("環境変数 {VAR} に、曲のフォルダを渡す"));
     let dirs: Vec<PathBuf> = std::env::split_paths(&dirs)
         .filter(|p| !p.as_os_str().is_empty())
         .collect();
