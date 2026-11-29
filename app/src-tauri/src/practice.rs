@@ -545,6 +545,86 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// AC-42 の (4) の AI の部分（N05）：記録の書き込みに失敗した回で、本物の Channel に、点数と合否と
+    /// 「記録できなかった」の知らせが一緒に届く。書き込めない記録先は、記録の置き場所をふつうのファイルにして作る
+    /// （`root/runs/<ms>` を作れない）。速く終わるよう、テンポは 600。
+    #[cfg(feature = "dev-feed")]
+    #[test]
+    fn record_failure_reaches_the_channel() {
+        use std::time::{Duration, Instant};
+        let (app, _w) = app();
+        let base = std::env::temp_dir().join(format!("etudition-app-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let root = base.join("not-a-dir");
+        std::fs::write(&root, b"x").unwrap();
+        app.state::<AppState>()
+            .set_record_root(Some(root.clone()))
+            .unwrap();
+        let score = base.join("t1.musicxml");
+        std::fs::write(&score, T1).unwrap();
+        let mid = base.join("as-written.mid");
+        let (loaded, _) = load(T1.to_vec()).unwrap();
+        std::fs::write(&mid, test_midi(&loaded.expansion)).unwrap();
+        load_score(score.display().to_string(), app.state()).unwrap();
+
+        let got = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
+        let sink = Arc::clone(&got);
+        let channel = Channel::<LiveEvent>::new(move |body| {
+            if let tauri::ipc::InvokeResponseBody::Json(s) = body {
+                sink.lock().unwrap().push(serde_json::from_str(&s).unwrap());
+            }
+            Ok(())
+        });
+        feed_midi_file(
+            mid.display().to_string(),
+            TempoView { num: 600, den: 1 },
+            channel,
+            app.handle().clone(),
+            app.state(),
+        )
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !got.lock().unwrap().iter().any(|v| v["type"] == "ended") {
+            assert!(Instant::now() < deadline, "終わりの通知が届くはず");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let got = got.lock().unwrap().clone();
+        let ended = got.iter().find(|v| v["type"] == "ended").unwrap();
+        // 点数と合否は出る
+        assert_eq!(ended["result"]["passed"], true, "{ended}");
+        // 3項目それぞれの点数が届く（楽譜どおりの入力なので誤りは 0）
+        for item in ["pitch", "timing", "duration"] {
+            let v = &ended["result"]["items"][item];
+            // T1 はお手本の音が 10。満点は 1_000_000
+            assert_eq!(v["errors"], 0, "{item}: {ended}");
+            assert_eq!(v["denominator"], 10, "{item}: {ended}");
+            assert_eq!(v["q"], 1_000_000, "{item}: {ended}");
+        }
+        // 「記録できなかった」の知らせ（画面は outcome.ts でこれを示す。outcome.test.ts）
+        assert_eq!(ended["record"]["status"], "failed", "{ended}");
+        assert!(
+            ended["record"]["message"]
+                .as_str()
+                .is_some_and(|m| !m.is_empty()),
+            "{ended}"
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while app.state::<AppState>().running.lock().unwrap().is_some() {
+            assert!(Instant::now() < deadline, "回の印が外れるはず");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // 書きかけは残らない（置いたファイルだけ）
+        let mut left: Vec<_> = std::fs::read_dir(&base)
+            .unwrap()
+            .map(|d| d.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["as-written.mid", "not-a-dir", "t1.musicxml"]);
+        assert_eq!(std::fs::read(&root).unwrap(), b"x");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     /// 楽譜どおりの MIDI（形式 0、960 tick／四分音符）。
     #[cfg(feature = "dev-feed")]
     fn test_midi(e: &Expansion) -> Vec<u8> {
