@@ -6,6 +6,9 @@
 //!
 //! 試験だけの工夫：楽譜の頭より前の音（ST-17、ST-27）を MIDI ファイルに置けるように、tick を四分音符
 //! [`LEAD`] 個ぶん後ろへずらし、`FileInput` に渡す時刻の原点を同じだけ前にする（採点の時刻は変わらない）。
+//!
+//! ファイルの終わりの「単音のパート」の節は AC-29：T1 の行のうち、`mono_part.rs` が確かめていない行を、
+//! 単音の曲（`mono.musicxml`。連打の行は `mono-repeat.musicxml`）に当てはめて確かめる。
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -35,6 +38,11 @@ const T4: &[u8] = include_bytes!("../../../fixtures/1a/t4.musicxml");
 /// T6 は S1 の 08 と同じ形（仕様の 9-1）。
 const T6: &[u8] = include_bytes!("../../../fixtures/s1/08-grace.musicxml");
 const T7: &[u8] = include_bytes!("../../../fixtures/1a/t7.musicxml");
+/// 単音のパート（AC-29）。並び：0 D5 4 秒、1 E5 5 秒、2 F#5 5.5 秒、3 G5 6 秒（二分音符）、
+/// 4 A5 9 秒、5 G5 10.5 秒、6 F#5 11 秒、7 D5 12 秒（全音符。16 秒に終わる）。範囲の始まり 3.5 秒。
+const MONO: &[u8] = include_bytes!("../../../fixtures/1a/mono.musicxml");
+/// 単音のパートの連打（AC-29 の ST-14）。並び：0 G5 4 秒、1 G5 5 秒、2 A5 6 秒（二分音符。8 秒に終わる）。
+const MONO_REPEAT: &[u8] = include_bytes!("../../../fixtures/1a/mono-repeat.musicxml");
 
 fn expansion(xml: &[u8]) -> Expansion {
     let e = expand(&read_score(xml).expect("読めるはず").score);
@@ -482,4 +490,98 @@ fn st37_first_press_after_the_cap() {
     let r = feed("st37", T2, &perf, false);
     assert_eq!(counts(&r), (2, 0, 0, 3));
     assert_eq!(end(&r), (EndKind::Cap, 11 * S + S / 2));
+}
+
+// ---- 単音のパート（AC-29）----
+// T1 の行のうち、和音にしかない ST-12（和音の1音を弾かない）と ST-13（和音をずらして弾く）は、
+// 単音の曲に当てはまらないので入れない。ほかの T1 の行は、ここと `mono_part.rs` で確かめる。
+
+/// ST-08（単音）：0 の D5 を 3/4 拍遅らせる（4.75 秒。1 の E5 の窓に入る）。0 は抜け、D5 は余分。
+#[test]
+fn mono_st08_late_into_the_next_window() {
+    let mut perf = as_written(&expansion(MONO));
+    shift(&mut perf[0], 3 * S / 4);
+    let r = feed("mono-st08", MONO, &perf, false);
+    assert_eq!(counts(&r), (2, 0, 0, 7));
+    assert!(r.notes[0].played.is_none());
+    assert_eq!(r.extras.len(), 1);
+    assert_eq!(
+        (r.extras[0].note, r.extras[0].on_ns),
+        (74, 4 * S + 3 * S / 4)
+    );
+}
+
+/// ST-14（単音）：連打の 1 の G5 を弾かない。抜けは 1。
+#[test]
+fn mono_st14_missing_repeated_note() {
+    let mut perf = as_written(&expansion(MONO_REPEAT));
+    perf.remove(1);
+    let r = feed("mono-st14", MONO_REPEAT, &perf, false);
+    assert_eq!(counts(&r), (1, 0, 0, 2));
+    assert_eq!(r.notes[1].pitch, PitchResult::Missed);
+    assert!(r.notes[0].played.is_some() && r.notes[2].played.is_some());
+    assert_eq!(end(&r), (EndKind::Normal, 8 * S));
+}
+
+/// ST-15（単音）：ノートオフをすべてベロシティ 0 のノートオンで送る。
+#[test]
+fn mono_st15_velocity_zero_offs() {
+    let perf = as_written(&expansion(MONO));
+    let r = feed("mono-st15", MONO, &perf, true);
+    assert_eq!(counts(&r), (0, 0, 0, 8));
+    assert_eq!(end(&r), (EndKind::Normal, 16 * S));
+}
+
+/// ST-17（単音）：D5 を範囲の始まりちょうど（3.5 秒〜3.75 秒）に足す。足した音は余分。
+#[test]
+fn mono_st17_extra_note_at_range_start() {
+    let mut perf = as_written(&expansion(MONO));
+    perf.push(P {
+        note: 74,
+        on: 3 * S + S / 2,
+        off: Some(3 * S + 3 * S / 4),
+    });
+    let r = feed("mono-st17", MONO, &perf, false);
+    assert_eq!(counts(&r), (1, 0, 0, 8));
+    assert_eq!(r.extras.len(), 1);
+    assert_eq!(r.extras[0].on_ns, 3 * S + S / 2);
+}
+
+/// ST-21（単音）：16.5 秒（7 を離した後）に D5 を足す。正常（16 秒）で、足した音は捨てる。
+#[test]
+fn mono_st21_input_after_the_end_is_dropped() {
+    let mut perf = as_written(&expansion(MONO));
+    perf.push(P {
+        note: 74,
+        on: 16 * S + S / 2,
+        off: Some(16 * S + 4 * S / 5),
+    });
+    let r = feed("mono-st21", MONO, &perf, false);
+    assert_eq!(counts(&r), (0, 0, 0, 8));
+    assert_eq!(end(&r), (EndKind::Normal, 16 * S));
+    assert!(r.extras.is_empty());
+}
+
+/// ST-22（単音）：1 を F5（77）にし、3 の後は弾かない。次に来るはずの組は 4（9 秒）なので、
+/// 止まった（14 秒）。誤りの場所は 1。q と合否なし。
+#[test]
+fn mono_st22_stopped_run_reports_places() {
+    let mut perf = as_written(&expansion(MONO));
+    perf[1].note = 77;
+    perf.truncate(4);
+    let r = feed("mono-st22", MONO, &perf, false);
+    assert_eq!(end(&r), (EndKind::Stopped, 14 * S));
+    assert_eq!((r.items, r.passed), (None, None));
+    assert_eq!(r.stopped_at, Some(4));
+    let pitches: Vec<PitchResult> = r.notes.iter().map(|x| x.pitch).collect();
+    assert_eq!(
+        pitches,
+        [
+            PitchResult::Correct,
+            PitchResult::WrongPitch,
+            PitchResult::Correct,
+            PitchResult::Correct
+        ]
+    );
+    assert!(r.extras.is_empty());
 }
