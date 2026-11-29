@@ -505,7 +505,10 @@ fn mono_st08_late_into_the_next_window() {
     assert_eq!(counts(&r), (2, 0, 0, 7));
     assert!(r.notes[0].played.is_none());
     assert_eq!(r.extras.len(), 1);
-    assert_eq!((r.extras[0].note, r.extras[0].on_ns), (74, 4 * S + 3 * S / 4));
+    assert_eq!(
+        (r.extras[0].note, r.extras[0].on_ns),
+        (74, 4 * S + 3 * S / 4)
+    );
 }
 
 /// ST-14（単音）：連打の 1 の G5 を弾かない。抜けは 1。
