@@ -15,12 +15,12 @@ import { type Outcome, outcomeOf } from "./lib/outcome";
 import {
   anchorOf,
   beatSymbol,
+  initialBpm,
   markKind,
   markStyle,
   noteName,
   quartersAt,
   quarterTempo,
-  tempoInBeats,
 } from "./lib/present";
 import { Sheet, type SheetSummary } from "./lib/sheet";
 
@@ -58,8 +58,8 @@ async function load() {
     const score = await loadScore(scorePath.trim());
     summary = (await sheet?.load(score)) ?? null;
     beat = score.beat;
-    // 曲ごとの案が出るまでの仮の ♩＝60 を、拍の音符の数に直す（B06）
-    bpm = tempoInBeats(60, beat);
+    // 楽譜に書かれたテンポ、なければ ♩＝60 を、拍の音符の数に直す（Q-29、B06）
+    bpm = initialBpm(score.marked_tempo, beat);
   } catch (e) {
     message = String(e);
   }

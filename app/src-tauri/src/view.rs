@@ -9,6 +9,7 @@ use etudition_core::score::WrittenNote;
 use etudition_core::scoring::{
     DurationResult, EndKind, ItemScore, NoteMark, PitchResult, RunResult, TimingResult,
 };
+use etudition_core::timing::Tempo;
 use etudition_engine::record::RecordStatus;
 use etudition_engine::session::{EngineEvent, InvalidReason};
 use serde::Serialize;
@@ -101,6 +102,8 @@ pub struct ScoreView {
     pub notes: Vec<RefNoteView>,
     /// 音楽の拍（四分音符の数）。画面はテンポをこの音符で示し、入れる（楽譜の慣例。Q-29）。
     pub beat: QuartersView,
+    /// 楽譜に書かれたテンポ（四分音符／分）。画面は練習のテンポの初期値にし、ないときは ♩＝60 にする（Q-29、B06）。
+    pub marked_tempo: Option<TempoView>,
 }
 
 impl ScoreView {
@@ -110,6 +113,7 @@ impl ScoreView {
         written: &[WrittenNote],
         sounding: &[SoundingNote],
         beat: Quarters,
+        marked_tempo: Option<Tempo>,
     ) -> Result<ScoreView, String> {
         let written = written
             .iter()
@@ -150,6 +154,10 @@ impl ScoreView {
             written,
             notes,
             beat: quarters(beat)?,
+            marked_tempo: marked_tempo.map(|t| TempoView {
+                num: t.num(),
+                den: t.den(),
+            }),
         })
     }
 }
@@ -547,8 +555,10 @@ mod tests {
             &loaded.score.notes,
             &e.sounding,
             Quarters::new(1, 1),
+            Tempo::new(135, 2),
         )
         .unwrap();
+        assert_eq!(v.marked_tempo, Some(TempoView { num: 135, den: 2 }));
         assert_eq!(v.written.len(), loaded.score.notes.len());
         assert_eq!(v.written[0].id, "P1/m0/v1/n0");
         assert_eq!(v.notes.len(), e.sounding.len());

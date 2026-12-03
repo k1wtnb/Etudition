@@ -5,6 +5,7 @@ import {
   beatSymbol,
   cursorStepAt,
   formatScore,
+  initialBpm,
   labelY,
   liftToClear,
   type MarkKind,
@@ -152,6 +153,15 @@ describe("テンポの表示（楽譜の慣例。Q-29、人間の回答 2026-11-
     expect(tempoInBeats(60, { num: 2, den: 1 })).toBe(30);
     expect(tempoInBeats(60, { num: 1, den: 2 })).toBe(120);
     expect(tempoInBeats(60, { num: 3, den: 4 })).toBe(80);
+  });
+
+  it("楽譜に書かれたテンポを初めの値にし、なければ ♩＝60 にする（Q-29）", () => {
+    const quarter = { num: 1, den: 1 };
+    expect(initialBpm({ num: 152, den: 1 }, quarter)).toBe(152);
+    expect(initialBpm(null, quarter)).toBe(60);
+    // 6/8 の拍（付点四分音符）：♩＝135/2（付点四分音符 45）→ 45、テンポがなければ 40
+    expect(initialBpm({ num: 135, den: 2 }, { num: 3, den: 2 })).toBe(45);
+    expect(initialBpm(null, { num: 3, den: 2 })).toBe(40);
   });
 });
 
