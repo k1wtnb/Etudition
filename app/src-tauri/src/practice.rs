@@ -81,6 +81,7 @@ pub fn load(bytes: Vec<u8>) -> Result<(Loaded, ScoreView), String> {
         &loaded.score.notes,
         &expansion.sounding,
         meter.beat(),
+        loaded.score.marked_tempo,
     )?;
     Ok((
         Loaded {

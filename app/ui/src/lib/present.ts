@@ -153,6 +153,18 @@ export function tempoInBeats(quarterBpm: number, beat: Beat): number {
   return Math.round((quarterBpm * beat.den) / beat.num);
 }
 
+/** 楽譜にテンポがないときの練習のテンポ（四分音符／分。Q-29、2026-12-03） */
+export const DEFAULT_QUARTER_BPM = 60;
+
+/**
+ * 楽譜を読んだときの練習のテンポ（拍の音符の数。拍／分）。楽譜に書かれたテンポ（四分音符／分）があればそれ、
+ * なければ ♩＝60 を、拍の音符の数に直す（Q-29、B06）。
+ */
+export function initialBpm(marked: TempoView | null, beat: Beat): number {
+  const quarterBpm = marked ? marked.num / marked.den : DEFAULT_QUARTER_BPM;
+  return tempoInBeats(quarterBpm, beat);
+}
+
 /**
  * クリックを受けた画面の時刻（`performance.now()` の ms）と、そのクリックの予定時刻から、時刻 0（前カウントの最初のクリック）に
  * 当たる画面の時刻を求める。カーソルはこれを基準に進めるので、クリックを受けるたびにクリックに沿い直す（AC-17）。

@@ -7,6 +7,7 @@
 use std::fmt;
 
 use crate::quarters::Quarters;
+use crate::timing::Tempo;
 
 /// 書かれた音符の ID。パート・小節の番号（文書の中の順番、0 始まり）・声部・小節の中の順番（声部ごと、0 始まり）。
 ///
@@ -120,6 +121,9 @@ pub struct Score {
     pub notes: Vec<WrittenNote>,
     /// 読まなかった要素の一覧。
     pub issues: Vec<Issue>,
+    /// 楽譜に書かれたテンポ（1小節目の最初のメトロノーム記号。四分音符／分）。
+    /// 練習のテンポの初期値に使う（Q-29、2026-12-03）。再生用の `sound@tempo` は使わない。
+    pub marked_tempo: Option<Tempo>,
 }
 
 /// 読み込みの結果。OSMD に渡す XML の文字列も返す（`.mxl` は展開した後の XML）。
@@ -160,7 +164,7 @@ pub const IGNORED_ATTRIBUTES_CHILDREN: &[&str] = &["key", "staves", "clef", "sta
 /// `direction` の子のうち、鳴る音に影響しないのでわざと読まないもの（`direction-type` と `sound` は別に読む）。
 pub const IGNORED_DIRECTION_CHILDREN: &[&str] = &["staff", "voice", "offset"];
 /// `direction-type` の子のうち、表示だけ、または採点で見ないのでわざと読まないもの。
-/// 跳び先（segno、coda）は `sound` の属性で読む。テンポは練習のテンポを使う（計画 2-3 の1）。ペダルは見ない（採点の仕様 v0 の4章）。
+/// 跳び先（segno、coda）は `sound` の属性で読む。採点は練習のテンポを使う（計画 2-3 の1）。メトロノーム記号は練習のテンポの初期値にだけ使う（[`Score::marked_tempo`]）。ペダルは見ない（採点の仕様 v0 の4章）。
 /// ここにない子（例：`octave-shift`）は、鳴る音を変えうるので問題として返す（AC-03）。
 pub const IGNORED_DIRECTION_TYPES: &[&str] = &[
     "words",
@@ -414,7 +418,42 @@ fn parse_xml(xml: &str) -> Result<Score, ReadError> {
         measures,
         notes,
         issues,
+        marked_tempo: marked_tempo(part),
     })
+}
+
+/// 1小節目の最初のメトロノーム記号を、四分音符／分のテンポにする（Q-29）。
+/// 拍の音符1つと、整数の `per-minute` だけを読む。それ以外（「約 100」、拍の音符の置き換え等）や記号がないときは `None`。
+fn marked_tempo(part: roxmltree::Node) -> Option<Tempo> {
+    let first = part.children().find(|n| n.has_tag_name("measure"))?;
+    let metronome = first.descendants().find(|n| n.has_tag_name("metronome"))?;
+    let units: Vec<_> = metronome
+        .children()
+        .filter(|c| c.has_tag_name("beat-unit"))
+        .collect();
+    let [unit] = units.as_slice() else {
+        return None;
+    };
+    let (num, den): (u32, u32) = match unit.text()?.trim() {
+        "whole" => (4, 1),
+        "half" => (2, 1),
+        "quarter" => (1, 1),
+        "eighth" => (1, 2),
+        "16th" => (1, 4),
+        _ => return None,
+    };
+    // 付点が n 個なら (2^(n+1) − 1) / 2^n 倍にする（1個で 3/2、2個で 7/4）
+    let dots = metronome
+        .children()
+        .filter(|c| c.has_tag_name("beat-unit-dot"))
+        .count();
+    let half = 1u32.checked_shl(u32::try_from(dots).ok()?)?;
+    let (num, den) = (
+        num.checked_mul(half.checked_mul(2)?.checked_sub(1)?)?,
+        den.checked_mul(half)?,
+    );
+    let per_minute: u32 = child_text(metronome, "per-minute")?.trim().parse().ok()?;
+    Tempo::new(num.checked_mul(per_minute)?, den)
 }
 
 fn to_quarters(duration: i64, divisions: Option<i64>) -> Result<Quarters, ReadError> {
@@ -567,6 +606,85 @@ mod tests {
             ]
         );
         assert_eq!(score.notes.len(), 1);
+    }
+
+    fn tempo_of(measure1: &str, measure2: &str) -> Option<(u32, u32)> {
+        let xml = format!(
+            r#"<?xml version="1.0"?>
+<score-partwise><part-list/><part id="P1">
+<measure number="1"><attributes><divisions>1</divisions></attributes>{measure1}
+  <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration></note></measure>
+<measure number="2">{measure2}
+  <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration></note></measure>
+</part></score-partwise>"#
+        );
+        let score = read_score(xml.as_bytes()).expect("読めるはず").score;
+        assert!(score.issues.is_empty(), "{:?}", score.issues);
+        score.marked_tempo.map(|t| (t.num(), t.den()))
+    }
+
+    fn metronome(inner: &str, sound: &str) -> String {
+        format!(
+            "<direction><direction-type><metronome>{inner}</metronome></direction-type>{sound}</direction>"
+        )
+    }
+
+    #[test]
+    fn marked_tempo_is_read_from_the_first_measure() {
+        let q152 = metronome(
+            "<beat-unit>quarter</beat-unit><per-minute>152</per-minute>",
+            "",
+        );
+        assert_eq!(tempo_of(&q152, ""), Some((152, 1)));
+        // 再生用の sound@tempo（114）ではなく、書かれた ♩＝100 を使う（No.38 と同じ形）
+        let q100 = metronome(
+            "<beat-unit>quarter</beat-unit><per-minute>100</per-minute>",
+            r#"<sound tempo="114"/>"#,
+        );
+        assert_eq!(tempo_of(&q100, ""), Some((100, 1)));
+        // 付点四分音符 60 → 四分音符 90、複付点四分音符 40 → 70、二分音符 50 → 100、八分音符 90 → 45
+        let dotted = metronome(
+            "<beat-unit>quarter</beat-unit><beat-unit-dot/><per-minute>60</per-minute>",
+            "",
+        );
+        assert_eq!(tempo_of(&dotted, ""), Some((90, 1)));
+        let double = metronome(
+            "<beat-unit>quarter</beat-unit><beat-unit-dot/><beat-unit-dot/><per-minute>40</per-minute>",
+            "",
+        );
+        assert_eq!(tempo_of(&double, ""), Some((70, 1)));
+        let half = metronome("<beat-unit>half</beat-unit><per-minute>50</per-minute>", "");
+        assert_eq!(tempo_of(&half, ""), Some((100, 1)));
+        let eighth = metronome(
+            "<beat-unit>eighth</beat-unit><per-minute>90</per-minute>",
+            "",
+        );
+        assert_eq!(tempo_of(&eighth, ""), Some((45, 1)));
+    }
+
+    #[test]
+    fn marked_tempo_is_none_when_absent_or_unreadable() {
+        // 記号がない（No.39 と同じ）
+        assert_eq!(tempo_of("", ""), None);
+        // 2小節目にだけある
+        let q120 = metronome(
+            "<beat-unit>quarter</beat-unit><per-minute>120</per-minute>",
+            "",
+        );
+        assert_eq!(tempo_of("", &q120), None);
+        // 数でない、拍の音符の置き換え、sound@tempo だけ
+        let about = metronome(
+            "<beat-unit>quarter</beat-unit><per-minute>c. 100</per-minute>",
+            "",
+        );
+        assert_eq!(tempo_of(&about, ""), None);
+        let swap = metronome(
+            "<beat-unit>quarter</beat-unit><beat-unit>half</beat-unit>",
+            "",
+        );
+        assert_eq!(tempo_of(&swap, ""), None);
+        let sound_only = r#"<direction><direction-type><words>Allegro</words></direction-type><sound tempo="120"/></direction>"#;
+        assert_eq!(tempo_of(sound_only, ""), None);
     }
 
     #[test]
