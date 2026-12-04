@@ -43,6 +43,7 @@ export const T = {
   recent: "最近の曲",
   last: "前回",
   notFound: "見つかりません",
+  devices: "機器",
   cannotOpen: "この楽譜は開けません",
   close: "閉じる",
   openOther: "別の楽譜を開く",

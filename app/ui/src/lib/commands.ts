@@ -1,19 +1,23 @@
 // Tauri のコマンドを呼ぶ薄い関数。名前と引数は Rust の側（app/src-tauri）と合わせる（計画 2-3 の3）。
 // 型は Rust から ts-rs で作ったもの（./bindings。手で書き換えない）。
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { DeviceStatusView } from "./bindings/DeviceStatusView";
 import type { LiveEvent } from "./bindings/LiveEvent";
 import type { RecentEntry } from "./bindings/RecentEntry";
 import type { RecentView } from "./bindings/RecentView";
 import type { ScoreView } from "./bindings/ScoreView";
 import type { TempoView } from "./bindings/TempoView";
+import type { TrialNote } from "./bindings/TrialNote";
 import type { UiTime } from "./bindings/UiTime";
 
 export type {
+  DeviceStatusView,
   LiveEvent,
   RecentEntry,
   RecentView,
   ScoreView,
   TempoView,
+  TrialNote,
   UiTime,
 };
 
@@ -63,4 +67,21 @@ export function recentScores(): Promise<RecentView[]> {
 /** 読み込みに成功した楽譜を最近の曲に記録する（Rust の `remember_score`。開いた日時は Rust の側で付ける） */
 export function rememberScore(entry: RecentEntry): Promise<void> {
   return invoke<void>("remember_score", { entry });
+}
+
+/** 機器の状態（Rust の `device_status`。C5）。準備の画面が取り直す */
+export function deviceStatus(): Promise<DeviceStatusView> {
+  return invoke<DeviceStatusView>("device_status");
+}
+
+/** 試し弾きを始める（Rust の `start_trial`。Q-58）。押した鍵を onNote で受ける。機器がなければ失敗する */
+export function startTrial(onNote: (n: TrialNote) => void): Promise<void> {
+  const events = new Channel<TrialNote>();
+  events.onmessage = onNote;
+  return invoke<void>("start_trial", { events });
+}
+
+/** 試し弾きを終える（Rust の `stop_trial`） */
+export function stopTrial(): Promise<void> {
+  return invoke<void>("stop_trial");
 }

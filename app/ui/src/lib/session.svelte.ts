@@ -6,6 +6,8 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import type { LoadErrorView } from "./bindings/LoadErrorView";
 import type { RunResultView } from "./bindings/RunResultView";
 import {
+  type DeviceStatusView,
+  deviceStatus,
   feedMidiFile,
   type LiveEvent,
   loadScore,
@@ -14,10 +16,13 @@ import {
   rememberScore,
   type ScoreView,
   startPractice,
+  startTrial,
   stopPractice,
+  stopTrial,
   type TempoView,
   type UiTime,
 } from "./commands";
+import { DEVICE_POLL_MS, startBlocked } from "./devices";
 import { droppedScore, launchPath, SCORE_EXTENSIONS } from "./library";
 import { type Outcome, outcomeOf } from "./outcome";
 import {
@@ -63,6 +68,11 @@ class Session {
   title = $state("");
   score: ScoreView | null = $state(null);
   summary: SheetSummary | null = $state(null);
+  /** 機器の状態（準備の画面で取り直す。C5）。まだ調べていなければ null。 */
+  devices: DeviceStatusView | null = $state(null);
+  /** 試し弾きで最後に受けた鍵（Q-58）。 */
+  trialNote: number | null = $state(null);
+  private trialOpen = false;
   /** 最近の曲（新しい順。C4）。 */
   library: RecentView[] = $state([]);
   /** 開けなかった楽譜（ボードの 04）。 */
@@ -160,7 +170,57 @@ class Session {
 
   /** 「練習を始める」「もう一度」が押せるか。 */
   get canStart(): boolean {
-    return this.score !== null && !this.busy;
+    return (
+      this.score !== null &&
+      !this.busy &&
+      !(this.screen === "prep" && startBlocked(this.devices))
+    );
+  }
+
+  /**
+   * 準備の画面を開いている間：機器の状態を取り直し、MIDI 機器があれば試し弾きの入力を開く（C5、Q-58）。
+   * 戻り値の関数で止める（画面を離れるとき）。
+   */
+  watchDevices(): () => void {
+    let alive = true;
+    const poll = async () => {
+      let s: DeviceStatusView;
+      try {
+        s = await deviceStatus();
+      } catch {
+        return; // 調べられなければ前の値のまま（始めるときの確かめが働く）
+      }
+      if (!alive) return;
+      this.devices = s;
+      if (s.midi === null) {
+        this.closeTrial();
+      } else if (!this.trialOpen) {
+        this.trialOpen = true;
+        try {
+          await startTrial((n) => {
+            if (this.trialOpen) this.trialNote = n.note;
+          });
+          if (!alive) this.closeTrial();
+        } catch {
+          this.trialOpen = false;
+        }
+      }
+    };
+    void poll();
+    const h = setInterval(poll, DEVICE_POLL_MS);
+    return () => {
+      alive = false;
+      clearInterval(h);
+      this.closeTrial();
+    };
+  }
+
+  /** 試し弾きを終える（構える間に入るとき、準備の画面を離れるとき）。 */
+  private closeTrial() {
+    this.trialNote = null;
+    if (!this.trialOpen) return;
+    this.trialOpen = false;
+    stopTrial().catch(() => {});
   }
 
   /** 楽譜を開く（Ctrl+O。C3）：ファイルの選択の窓で選んだ楽譜を読む。取りやめたら何もしない。 */
@@ -356,6 +416,14 @@ class Session {
   /** 練習を始める（構える間を数えてから、前カウントへ。C6）。数えている間の重ね押しは何もしない。 */
   start(feedPath: string | null = null) {
     if (!this.score || this.busy) return;
+    // 機器が足りなければ始めない（流し込みは機器を使わない）
+    if (
+      feedPath === null &&
+      this.screen === "prep" &&
+      startBlocked(this.devices)
+    )
+      return;
+    this.closeTrial();
     this.feedPath = feedPath;
     this.notice = null;
     this.outcome = null;

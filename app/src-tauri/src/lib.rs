@@ -1,5 +1,6 @@
 //! Etudition のアプリ（Tauri の殻）の部品。配線だけを置く（採点と記録は `core` と `engine`）。
 
+pub mod device;
 pub mod practice;
 pub mod recent;
 pub mod ui_time;
@@ -19,6 +20,9 @@ pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
         practice::feed_midi_file,
         recent::recent_scores,
         recent::remember_score,
+        device::device_status,
+        device::start_trial,
+        device::stop_trial,
     ]);
     #[cfg(not(feature = "dev-feed"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -27,6 +31,9 @@ pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
         practice::stop_practice,
         recent::recent_scores,
         recent::remember_score,
+        device::device_status,
+        device::start_trial,
+        device::stop_trial,
     ]);
     builder
 }

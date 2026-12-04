@@ -276,6 +276,18 @@ impl CpalOut {
     }
 }
 
+/// 既定の音声の出力先の名前（準備の画面の機器の状態。C5）。出力先がなければ `None`。
+/// Windows では COM を初期化するので、画面のスレッド（STA）から呼ばない。
+pub fn default_output_name() -> Option<String> {
+    let device = cpal::default_host().default_output_device()?;
+    Some(
+        device
+            .description()
+            .map(|d| d.name().to_owned())
+            .unwrap_or_default(),
+    )
+}
+
 /// 最初のコールバックを待つ長さ。
 const FIRST_CALLBACK_TIMEOUT: Duration = Duration::from_secs(2);
 

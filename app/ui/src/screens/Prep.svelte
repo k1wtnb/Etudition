@@ -1,5 +1,7 @@
 <script lang="ts">
-// 準備の画面（ボードの 05・06・15）：テンポ、練習を始める、止めた・始められないの知らせ。機器の状態と試し弾きは T8 で足す。
+// 準備の画面（ボードの 05・06・15）：テンポ、機器の状態と試し弾き、練習を始める、止めた・始められないの知らせ。
+import { onMount } from "svelte";
+import { deviceRows } from "../lib/devices";
 import { beatSymbol } from "../lib/present";
 import { READY_SECONDS } from "../lib/ready";
 import { session } from "../lib/session.svelte";
@@ -10,6 +12,8 @@ import Paper from "../parts/Paper.svelte";
 const devFeed = import.meta.env.DEV;
 let midiPath = $state("");
 const sym = $derived(beatSymbol(session.beat));
+const rows = $derived(deviceRows(session.devices, session.trialNote));
+onMount(() => session.watchDevices());
 const hasRepeat = $derived(
   (session.score?.measures.length ?? 0) > (session.score?.measure_count ?? 0),
 );
@@ -50,7 +54,16 @@ const hasRepeat = $derived(
         {:else if session.notice?.kind === "cannot"}
           <div class="notice w"><Icon name="warn" cls="i18 ic" /><div><div class="nt">{session.notice.message}</div></div></div>
         {/if}
-        <button type="button" class="btn p xl" onclick={() => session.start()}>{T.start}<kbd>Space</kbd></button>
+        <div class="devs">
+          <div class="dh"><span>{T.devices}</span></div>
+          {#each rows as r}
+            <div class="d {r.state}">
+              <span class="k">{r.key}</span><span class="v">{r.value}</span>
+              <span class="s">{#if r.state === "ok"}<Icon name="check" cls="i12" />{:else if r.state === "ng"}<Icon name="warn" cls="i14" />{/if}{r.status}</span>
+            </div>
+          {/each}
+        </div>
+        <button type="button" class="btn p xl" disabled={!session.canStart} onclick={() => session.start()}>{T.start}{#if session.canStart}<kbd>Space</kbd>{/if}</button>
         <div class="facts">
           <div class="f"><span>{T.countIn}</span><span class="v">1 小節（{session.countInBeats} 拍）</span></div>
           <div class="f"><span>{T.ready}</span><span class="v">{READY_SECONDS} 秒</span></div>

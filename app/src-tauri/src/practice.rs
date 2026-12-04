@@ -40,6 +40,8 @@ pub struct AppState {
     running: Mutex<Option<Arc<AtomicBool>>>,
     /// 記録の置き場所（`None` ならアプリのデータのフォルダ。試験で替える）。
     record_root: Mutex<Option<PathBuf>>,
+    /// 試し弾きの入力（準備の画面。Q-58）。練習の回を開く前に閉じる。
+    pub trial: crate::device::Trial,
 }
 
 impl AppState {
@@ -190,6 +192,8 @@ pub fn start_practice<R: Runtime>(
     let timing = timing_of(tempo, &loaded)?;
     let root = state.record_root_or(|| app.path().app_data_dir().map_err(|e| e.to_string()))?;
     let stop = begin(&state)?;
+    // 試し弾きが同じ機器を開いていれば閉じる（WinMM は同じ機器を同時に 2 つ開けない）
+    state.trial.stop();
     let input = Box::new(etudition_engine::input::MidirInput::new());
     let audio = Box::new(etudition_engine::click::CpalOut::new(1.0));
     let open = match open(&loaded, timing, input, Some(audio), record_dir(&root)) {

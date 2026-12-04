@@ -278,6 +278,65 @@ pub fn choose_port(names: &[String]) -> Option<usize> {
     (!names.is_empty()).then_some(0)
 }
 
+/// 入力の機器の名前の一覧（準備の画面の機器の状態。C5）。MIDI の仕組みが使えなければ空。
+pub fn midi_input_names() -> Vec<String> {
+    let Ok(input) = midir::MidiInput::new("Etudition-list") else {
+        return Vec::new();
+    };
+    input
+        .ports()
+        .iter()
+        .map(|p| input.port_name(p).unwrap_or_default())
+        .collect()
+}
+
+/// ノートオンなら音の高さ（ベロシティ 0 は離鍵とみなす）。
+pub fn note_on(msg: &[u8]) -> Option<u8> {
+    match msg {
+        [status, note, velocity, ..] if status & 0xF0 == 0x90 && *velocity > 0 => Some(note & 0x7F),
+        _ => None,
+    }
+}
+
+/// 試し弾き（準備の画面。Q-58）：練習で使う機器（[`choose_port`]）を開き、押した鍵の高さを知らせる。採点も記録もしない。
+/// 落とすと閉じる。練習の回を開く前に閉じる（WinMM は同じ機器を同時に2つ開けない）。
+pub struct TrialInput {
+    _conn: midir::MidiInputConnection<()>,
+    /// 開いた機器の名前。
+    pub port_name: String,
+}
+
+impl TrialInput {
+    /// 機器を開く。`on_note` は midir のスレッドで呼ばれる（練習の回ではないので、時刻は付けない）。
+    pub fn open(mut on_note: impl FnMut(u8) + Send + 'static) -> Result<TrialInput, StartError> {
+        let mut input =
+            midir::MidiInput::new("Etudition-trial").map_err(|_| StartError::NoMidiDevice)?;
+        input.ignore(midir::Ignore::All);
+        let ports = input.ports();
+        let names: Vec<String> = ports
+            .iter()
+            .map(|p| input.port_name(p).unwrap_or_default())
+            .collect();
+        let i = choose_port(&names).ok_or(StartError::NoMidiDevice)?;
+        let conn = input
+            .connect(
+                &ports[i],
+                "etudition-trial",
+                move |_, msg, ()| {
+                    if let Some(n) = note_on(msg) {
+                        on_note(n);
+                    }
+                },
+                (),
+            )
+            .map_err(|e| StartError::Other(format!("MIDI 機器を開けない: {e}")))?;
+        Ok(TrialInput {
+            _conn: conn,
+            port_name: names[i].clone(),
+        })
+    }
+}
+
 /// コールバックから受けたメッセージの内側の列の長さ。
 const MIDIR_QUEUE: usize = 4096;
 /// 内側の列から送り先へ渡す間隔。
@@ -531,5 +590,24 @@ mod midir_tests {
         let mut pending = None;
         assert!(!relay_input(&mut pending, &mut inner_rx, &mut out));
         assert_eq!(left_over(&pending, &inner_rx), 2);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn note_on_is_a_pressed_key_only() {
+        assert_eq!(
+            note_on(&[0x90, 60, 64]),
+            Some(60),
+            "チャンネル 1 のノートオン"
+        );
+        assert_eq!(note_on(&[0x9F, 72, 1]), Some(72), "チャンネル 16");
+        assert_eq!(note_on(&[0x90, 60, 0]), None, "ベロシティ 0 は離鍵");
+        assert_eq!(note_on(&[0x80, 60, 64]), None, "ノートオフ");
+        assert_eq!(note_on(&[0xB0, 64, 127]), None, "ペダル");
+        assert_eq!(note_on(&[0x90, 60]), None, "短い");
     }
 }
