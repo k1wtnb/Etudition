@@ -1623,3 +1623,11 @@ body {
   width: 100%;
   text-align: left;
 }
+.mist .band {
+  flex: none;
+}
+.btn:disabled,
+.round:disabled,
+.rb:disabled {
+  opacity: 0.45;
+}
