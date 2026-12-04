@@ -123,6 +123,15 @@ pub struct Items {
     pub duration: ItemScore,
 }
 
+/// 合否に使う項目ごとに、合格の線に届いたか（仕様書 9 章の「不合格の原因」、REQ-114）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ItemPassed {
+    /// 音程。
+    pub pitch: bool,
+    /// 音の長さ。
+    pub duration: bool,
+}
+
 /// 採点の結果。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RunResult {
@@ -138,6 +147,9 @@ pub struct RunResult {
     pub items: Option<Items>,
     /// 合否。止まった回は `None`。
     pub passed: Option<bool>,
+    /// 項目ごとの合否（`passed` と同じ判定から作る）。止まった回は `None`。記録の形を変えないので、書き出さない。
+    #[serde(skip)]
+    pub item_passed: Option<ItemPassed>,
     /// 止まった位置の組の先頭の `ref_index`（1a-9 で入れる）。
     pub stopped_at: Option<usize>,
 }
@@ -309,10 +321,18 @@ fn item_score(errors: u32, denominator: u32, rules: &Rules) -> ItemScore {
     }
 }
 
+/// 項目ごとの合否：q ÷ `q_per_point`（整数の割り算）が、その項目の合格の線以上か。
+fn item_passed(items: &Items, rules: &Rules) -> ItemPassed {
+    ItemPassed {
+        pitch: items.pitch.q / rules.q_per_point >= rules.pass_line_pitch,
+        duration: items.duration.q / rules.q_per_point >= rules.pass_line_duration,
+    }
+}
+
 /// 合否（SR-18）：音程と音の長さの q ÷ `q_per_point`（整数の割り算）が、どちらも合格の線以上。
 fn is_passed(items: &Items, rules: &Rules) -> bool {
-    items.pitch.q / rules.q_per_point >= rules.pass_line_pitch
-        && items.duration.q / rules.q_per_point >= rules.pass_line_duration
+    let p = item_passed(items, rules);
+    p.pitch && p.duration
 }
 
 fn count(n: usize) -> u32 {
@@ -399,8 +419,8 @@ pub fn score_run(input: &RunInput, end: RunEnd) -> RunResult {
         .collect();
     extras.sort_by_key(|p| p.on_ns);
 
-    let (items, passed) = if end.kind == EndKind::Stopped {
-        (None, None)
+    let (items, passed, each) = if end.kind == EndKind::Stopped {
+        (None, None, None)
     } else {
         let paired: Vec<&NoteJudgement> = notes.iter().filter(|n| n.played.is_some()).collect();
         let pitch_errors = notes
@@ -425,7 +445,11 @@ pub fn score_run(input: &RunInput, end: RunEnd) -> RunResult {
             timing: item_score(count(timing_errors), count(paired.len()), rules),
             duration: item_score(count(duration_errors), count(duration_judged), rules),
         };
-        (Some(items), Some(is_passed(&items, rules)))
+        (
+            Some(items),
+            Some(is_passed(&items, rules)),
+            Some(item_passed(&items, rules)),
+        )
     };
 
     RunResult {
@@ -435,6 +459,7 @@ pub fn score_run(input: &RunInput, end: RunEnd) -> RunResult {
         extras,
         items,
         passed,
+        item_passed: each,
         stopped_at,
     }
 }
@@ -715,6 +740,28 @@ mod tests {
         assert!(is_passed(&items(1_000_000, 700_000), r));
         // 対応が付いた音が 0 なら音の長さは 0 点で不合格
         assert!(!is_passed(&items(1_000_000, item_score(0, 0, r).q), r));
+        // 項目ごとの合否：届かなかった項目だけが false（2 つとも届かなければ 2 つとも）
+        assert_eq!(
+            item_passed(&items(899_999, 1_000_000), r),
+            ItemPassed {
+                pitch: false,
+                duration: true
+            }
+        );
+        assert_eq!(
+            item_passed(&items(899_999, 699_999), r),
+            ItemPassed {
+                pitch: false,
+                duration: false
+            }
+        );
+        assert_eq!(
+            item_passed(&items(900_000, 700_000), r),
+            ItemPassed {
+                pitch: true,
+                duration: true
+            }
+        );
     }
 
     /// 音の長さの境界（9-3）：比 0.5 と 1.5 ちょうどは中。

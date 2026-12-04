@@ -2,7 +2,7 @@
 //!
 //! 型は `cargo test -p etudition-app` のときに `app/ui/src/lib/bindings/` へ書き出される（ts-rs）。
 
-use etudition_core::expand::SoundingNote;
+use etudition_core::expand::{ExpandedMeasure, SoundingNote};
 use etudition_core::perf::PlayedNote;
 use etudition_core::quarters::Quarters;
 use etudition_core::score::WrittenNote;
@@ -74,6 +74,18 @@ pub struct WrittenNoteView {
     pub is_grace: bool,
 }
 
+/// 展開した後の1つの小節（演奏中の今の小節と回、位置の帯に使う。仕様書 8 章・9 章、2026-12-04）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../../ui/src/lib/bindings/")]
+pub struct MeasureVisitView {
+    /// 元の小節の文書の中の順番（0 始まり。画面は 1 を足して示す）。
+    pub measure_index: u32,
+    /// この小節を弾くのが何回目か（1 始まり）。
+    pub pass: u32,
+    /// 展開した後の小節の頭の位置（1小節目の頭が 0）。
+    pub start_quarters: QuartersView,
+}
+
 /// お手本の1音。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export, export_to = "../../ui/src/lib/bindings/")]
@@ -104,6 +116,10 @@ pub struct ScoreView {
     pub beat: QuartersView,
     /// 楽譜に書かれたテンポ（四分音符／分）。画面は練習のテンポの初期値にし、ないときは ♩＝60 にする（Q-29、B06）。
     pub marked_tempo: Option<TempoView>,
+    /// 展開した後の小節の列（弾く順）。
+    pub measures: Vec<MeasureVisitView>,
+    /// 楽譜に書かれた小節の数（弱起の小節を含む）。
+    pub measure_count: u32,
 }
 
 impl ScoreView {
@@ -112,9 +128,21 @@ impl ScoreView {
         xml: String,
         written: &[WrittenNote],
         sounding: &[SoundingNote],
+        measures: &[ExpandedMeasure],
+        measure_count: usize,
         beat: Quarters,
         marked_tempo: Option<Tempo>,
     ) -> Result<ScoreView, String> {
+        let measures = measures
+            .iter()
+            .map(|m| {
+                Ok(MeasureVisitView {
+                    measure_index: count(m.measure_index),
+                    pass: m.pass,
+                    start_quarters: quarters(m.start)?,
+                })
+            })
+            .collect::<Result<_, String>>()?;
         let written = written
             .iter()
             .map(|w| {
@@ -158,6 +186,8 @@ impl ScoreView {
                 num: t.num(),
                 den: t.den(),
             }),
+            measures,
+            measure_count: count(measure_count),
         })
     }
 }
@@ -252,6 +282,8 @@ pub struct ItemView {
     pub errors: u32,
     pub denominator: u32,
     pub q: u32,
+    /// 合格の線に届いたか。合否に使わない項目（1a ではタイミング。P05）は `null`（REQ-114）。
+    pub passed: Option<bool>,
 }
 
 /// 3項目の点数。
@@ -355,11 +387,12 @@ fn duration(d: DurationResult) -> DurationView {
     }
 }
 
-fn item(i: ItemScore) -> ItemView {
+fn item(i: ItemScore, passed: Option<bool>) -> ItemView {
     ItemView {
         errors: i.errors,
         denominator: i.denominator,
         q: i.q,
+        passed,
     }
 }
 
@@ -436,9 +469,9 @@ impl RunResultView {
                 .map(played)
                 .collect::<Result<Vec<_>, String>>()?,
             items: r.items.map(|i| ItemsView {
-                pitch: item(i.pitch),
-                timing: item(i.timing),
-                duration: item(i.duration),
+                pitch: item(i.pitch, r.item_passed.map(|p| p.pitch)),
+                timing: item(i.timing, None),
+                duration: item(i.duration, r.item_passed.map(|p| p.duration)),
             }),
             passed: r.passed,
             stopped_at: r.stopped_at.map(count),
@@ -554,10 +587,15 @@ mod tests {
             String::new(),
             &loaded.score.notes,
             &e.sounding,
+            &e.measures,
+            loaded.score.measures.len(),
             Quarters::new(1, 1),
             Tempo::new(135, 2),
         )
         .unwrap();
+        assert_eq!(v.measure_count, 3);
+        assert_eq!(v.measures.len(), e.measures.len());
+        assert_eq!(v.measures[0].pass, 1);
         assert_eq!(v.marked_tempo, Some(TempoView { num: 135, den: 2 }));
         assert_eq!(v.written.len(), loaded.score.notes.len());
         assert_eq!(v.written[0].id, "P1/m0/v1/n0");

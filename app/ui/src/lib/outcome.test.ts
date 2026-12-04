@@ -25,9 +25,9 @@ const base: RunResultView = {
   notes: [],
   extras: [],
   items: {
-    pitch: { errors: 1, denominator: 3, q: 666_666 },
-    timing: { errors: 0, denominator: 3, q: 1_000_000 },
-    duration: { errors: 0, denominator: 3, q: 1_000_000 },
+    pitch: { errors: 1, denominator: 3, q: 666_666, passed: false },
+    timing: { errors: 0, denominator: 3, q: 1_000_000, passed: null },
+    duration: { errors: 0, denominator: 3, q: 1_000_000, passed: true },
   },
   passed: false,
   stopped_at: null,

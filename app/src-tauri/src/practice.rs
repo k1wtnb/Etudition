@@ -80,6 +80,8 @@ pub fn load(bytes: Vec<u8>) -> Result<(Loaded, ScoreView), String> {
         loaded.xml,
         &loaded.score.notes,
         &expansion.sounding,
+        &expansion.measures,
+        loaded.score.measures.len(),
         meter.beat(),
         loaded.score.marked_tempo,
     )?;
