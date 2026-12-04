@@ -168,8 +168,9 @@ export class Sheet {
   /** 楽譜の位置 q（四分音符の数）にカーソルを置く。 */
   showCursorAt(q: number): void {
     const step = cursorStepAt(this.entries, q);
-    if (step < 0 || step === this.at) return;
-    this.at = moveCursor(this.osmd, this.at, step);
+    if (step < 0) return;
+    // 楽譜の要素は画面を移ると別の枠に入るので、動かないときも見えているかを確かめる
+    if (step !== this.at) this.at = moveCursor(this.osmd, this.at, step);
     this.keepCursorInView();
   }
 
