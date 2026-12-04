@@ -1581,7 +1581,13 @@ body {
 .prep {
   overflow-y: auto;
   padding-bottom: 24px;
+  display: flex;
+  flex-direction: column;
 }
+.prep-grid {
+  flex: none;
+}
+.prep .paper,
 .prac .paper,
 .mist .paper,
 .sc-card .paper {
