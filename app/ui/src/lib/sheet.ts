@@ -108,7 +108,8 @@ export class Sheet {
   async load(score: ScoreView): Promise<SheetSummary> {
     this.score = score;
     this.loaded = false;
-    await this.osmd.load(score.xml);
+    // 楽譜に名前がないとき、OSMD は仮の名前（"Untitled Score"）を付ける。空にして、画面はファイルの名前を使う
+    await this.osmd.load(score.xml, "");
     this.loaded = true;
     this.applyTheme();
     this.osmd.render();
