@@ -51,6 +51,11 @@ const STYLES: Record<MarkKind, MarkStyle> = {
 /** 止まった位置の印。 */
 export const STOP_STYLE: MarkStyle = { shape: "dash", cat: "ac", label: "止" };
 
+/** 振り返りで選んだ音を囲む印。 */
+export function selectStyle(cat: MarkCategory): MarkStyle {
+  return { shape: "dash", cat, label: "" };
+}
+
 /** 印の種類の見た目。 */
 export function markStyle(kind: MarkKind): MarkStyle {
   return STYLES[kind];

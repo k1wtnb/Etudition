@@ -1,6 +1,8 @@
 // 練習の流れ（画面の切り替え、楽譜、回の通知）を持つ。画面の部品はこれを読んで描き、操作を呼ぶ。
 // 回の通知（Channel）は画面を移っても届くので、受け手は画面の部品ではなくここに置く。
 // カーソルと印は Sheet が SVG を直接書き換える（Svelte の状態を通さない）。時刻は表示だけに使う（CLAUDE.md の7章）。
+import type { LoadErrorView } from "./bindings/LoadErrorView";
+import type { RunResultView } from "./bindings/RunResultView";
 import {
   feedMidiFile,
   type LiveEvent,
@@ -15,16 +17,30 @@ import { type Outcome, outcomeOf } from "./outcome";
 import {
   anchorOf,
   initialBpm,
+  type MarkKind,
   markKind,
   markStyle,
   quartersAt,
   quarterTempo,
   STOP_STYLE,
+  selectStyle,
 } from "./present";
+import { READY_SECONDS, ReadyTimer } from "./ready";
+import { type ReviewItem, readoutAt, reviewItems } from "./review";
 import { Sheet, type SheetSummary } from "./sheet";
+import { CAT } from "./words";
 
 /** 画面。 */
-export type Screen = "open" | "prep" | "practice" | "result";
+export type Screen = "open" | "prep" | "practice" | "result" | "review";
+
+/** 練習中の段（構える間 → 前カウント → 演奏）。 */
+export type Phase = "ready" | "countin" | "play";
+
+/** 準備の画面の知らせ。 */
+export type PrepNotice =
+  | { kind: "stopped" }
+  | { kind: "cannot"; message: string }
+  | null;
 
 /** パスからファイルの名前（拡張子を除く）を取り出す。曲の名前に使う。 */
 export function titleOf(path: string): string {
@@ -32,20 +48,51 @@ export function titleOf(path: string): string {
   return name.replace(/\.(musicxml|mxl|xml)$/i, "");
 }
 
+const qv = (v: { num: number; den: number }) => v.num / v.den;
+
 class Session {
   screen: Screen = $state("open");
   scorePath = $state("");
   title = $state("");
   score: ScoreView | null = $state(null);
   summary: SheetSummary | null = $state(null);
+  /** 開けなかった楽譜（ボードの 04）。 */
+  loadError: { file: string; error: LoadErrorView } | null = $state(null);
   /** 音楽の拍（四分音符の数）。テンポはこの音符で示して入れる（Q-29）。 */
   beat = $state({ num: 1, den: 1 });
   /** 練習のテンポ（拍の音符の数／分）。 */
   bpm = $state(60);
+  /** 楽譜に書かれたテンポ（拍の音符の数／分）。なければ null。 */
+  markedBpm: number | null = $state(null);
   running = $state(false);
-  message = $state("");
+  /** 練習を始める操作をしてから回が終わるまで（構える間を含む）。 */
+  busy = $state(false);
+  phase: Phase = $state("ready");
+  readyLeft = $state(READY_SECONDS);
+  /** 前カウントの拍（1 始まり）と拍の数。 */
+  countIn = $state({ beat: 0, beats: 4 });
+  /** 演奏中の今の小節・回・拍。 */
+  live: {
+    measureIndex: number;
+    pass: number;
+    beat: number;
+    beats: number;
+  } | null = $state(null);
+  /** 直近の仮判定（新しいものが最後。8 つまで）。 */
+  recent: MarkKind[] = $state([]);
   received: { note: number; count: number } | null = $state(null);
+  notice: PrepNotice = $state(null);
   outcome: Outcome | null = $state(null);
+  /** 終わった回の採点の結果（止まった回を含む。無効の回は null）。 */
+  result: RunResultView | null = $state(null);
+  /** 結果と振り返りの誤りの一覧。 */
+  items: ReviewItem[] = $state([]);
+  /** 振り返りで選んでいる誤り。 */
+  selected = $state(0);
+  /** 振り返りで楽譜に出している回。 */
+  shownPass = $state(1);
+  /** 回のテンポ（四分音符／分）。 */
+  runTempo: TempoView | null = $state(null);
 
   /** 楽譜を描く要素。画面を移っても同じ要素を使い回す（楽譜を読み直さない）。 */
   readonly host: HTMLDivElement;
@@ -57,6 +104,15 @@ class Session {
     origin: UiTime;
     tempo: TempoView;
   } | null = null;
+  private origin: UiTime | null = null;
+  private feedPath: string | null = null;
+  private ready = new ReadyTimer(
+    READY_SECONDS,
+    (left) => {
+      this.readyLeft = left;
+    },
+    () => this.go(),
+  );
 
   constructor() {
     this.host = document.createElement("div");
@@ -64,24 +120,73 @@ class Session {
     this.sheet = new Sheet(this.host);
   }
 
+  /** 拍の音符の四分音符の数。 */
+  get beatQ(): number {
+    return qv(this.beat);
+  }
+
+  /** 展開した曲の終わりの位置（四分音符の数）。最後の小節は、前の小節と同じ長さとみなす。 */
+  private get endQ(): number {
+    const ms = this.score?.measures ?? [];
+    const last = ms.at(-1);
+    if (!last) return 0;
+    const prev = ms.at(-2);
+    const len = prev
+      ? qv(last.start_quarters) - qv(prev.start_quarters)
+      : 4 * this.beatQ;
+    return qv(last.start_quarters) + len;
+  }
+
+  /** いちばん長い小節の長さ（前カウントは 1 小節。弱起でも全体の長さで数える）。 */
+  private get fullMeasureQ(): number {
+    const ms = this.score?.measures ?? [];
+    const end = this.endQ;
+    let best = 0;
+    for (let i = 0; i < ms.length; i++) {
+      const next = i + 1 < ms.length ? qv(ms[i + 1].start_quarters) : end;
+      best = Math.max(best, next - qv(ms[i].start_quarters));
+    }
+    return best || 4 * this.beatQ;
+  }
+
+  /** 前カウントの拍の数（1 小節）。 */
+  get countInBeats(): number {
+    return Math.max(1, Math.round(this.fullMeasureQ / this.beatQ));
+  }
+
   async load(path: string): Promise<boolean> {
-    this.message = "";
+    const p = path.trim();
+    this.loadError = null;
     this.outcome = null;
+    this.notice = null;
     try {
-      const score = await loadScore(path.trim());
+      const score = await loadScore(p);
       this.score = score;
-      this.scorePath = path.trim();
-      this.title = titleOf(this.scorePath);
+      this.scorePath = p;
+      this.title = titleOf(p);
       this.summary = await this.sheet.load(score);
       this.beat = score.beat;
       // 楽譜に書かれたテンポ、なければ ♩＝60 を、拍の音符の数に直す（Q-29、B06）
       this.bpm = initialBpm(score.marked_tempo, score.beat);
+      this.markedBpm = score.marked_tempo
+        ? initialBpm(score.marked_tempo, score.beat)
+        : null;
       this.screen = "prep";
       return true;
     } catch (e) {
-      this.message = String(e);
+      this.loadError = {
+        file: p.split(/[\\/]/).pop() ?? p,
+        error:
+          typeof e === "object" && e !== null && "reason" in e
+            ? (e as LoadErrorView)
+            : { reason: String(e), advice: "", symbols: [] },
+      };
       return false;
     }
+  }
+
+  setTempo(bpm: number) {
+    this.bpm = Math.min(400, Math.max(10, Math.round(bpm)));
   }
 
   private tick = () => {
@@ -89,9 +194,20 @@ class Session {
     const now: UiTime = {
       ns: (performance.now() - this.clock.startedAt) * 1e6,
     };
-    this.sheet.showCursorAt(
-      quartersAt(now, this.clock.origin, this.clock.tempo),
-    );
+    const at = quartersAt(now, this.clock.origin, this.clock.tempo);
+    this.sheet.showCursorAt(at);
+    if (this.phase === "play" && this.score) {
+      const r = readoutAt(this.score.measures, at, this.beatQ, this.endQ);
+      const l = this.live;
+      if (
+        r &&
+        (!l ||
+          l.measureIndex !== r.measureIndex ||
+          l.pass !== r.pass ||
+          l.beat !== r.beat)
+      )
+        this.live = r;
+    }
     this.frame = requestAnimationFrame(this.tick);
   };
 
@@ -103,12 +219,18 @@ class Session {
           origin: ev.origin,
           tempo: ev.tempo,
         };
+        this.origin = ev.origin;
+        this.runTempo = ev.tempo;
         this.frame = requestAnimationFrame(this.tick);
         break;
       case "click":
         // クリックを受けるたびに、カーソルの時刻の基準をクリックの予定時刻に合わせ直す（AC-17。B0 の5章）
         if (this.clock)
           this.clock.startedAt = anchorOf(performance.now(), ev.at);
+        if (ev.count_in) {
+          this.phase = "countin";
+          this.countIn = { ...this.countIn, beat: ev.index + 1 };
+        } else this.phase = "play";
         break;
       case "note_received":
         this.received = {
@@ -117,8 +239,11 @@ class Session {
         };
         break;
       case "marks":
-        for (const m of ev.marks)
-          this.sheet.mark(m.ref_index, markStyle(markKind(m)));
+        for (const m of ev.marks) {
+          const k = markKind(m);
+          this.sheet.mark(m.ref_index, markStyle(k));
+          this.recent = [...this.recent, k].slice(-8);
+        }
         break;
       case "ended":
       case "invalid":
@@ -131,77 +256,97 @@ class Session {
     cancelAnimationFrame(this.frame);
     this.clock = null;
     this.running = false;
+    this.busy = false;
     const outcome = outcomeOf(ev);
     this.outcome = outcome;
-    if (!outcome) return;
+    if (!outcome || !this.score) return;
+    this.result = ev.type === "ended" ? ev.result : null;
+    this.items = this.result
+      ? reviewItems(this.score, this.result, this.origin, this.runTempo)
+      : [];
+    this.selected = 0;
     this.screen = "result";
-    // 演奏中の仮の印は消す。止まった回（W03）と正常に終わった回（Q-34 の B）は、演奏後の判定で間違えた音を描き直す。
-    // 無効の回（Q-52 の C）は採点しないので、印を残さない。
+    this.drawFinal();
+  }
+
+  /** 演奏後の判定の印を描く（演奏中の仮の印は消す。Q-34 の B、W03）。無効の回（Q-52 の C）は印を残さない。 */
+  private drawFinal() {
     this.sheet.clearMarks();
-    if (outcome.kind === "invalid") return;
-    for (const m of outcome.mistakes)
-      this.sheet.mark(m.refIndex, markStyle(m.kind), m.detail);
-    if (outcome.kind === "stopped" && outcome.stoppedAt !== null) {
-      this.sheet.mark(outcome.stoppedAt, STOP_STYLE, "ここで止まった", false);
+    const o = this.outcome;
+    if (!o || o.kind === "invalid") return;
+    for (const m of o.mistakes) this.sheet.mark(m.refIndex, markStyle(m.kind));
+    if (o.kind === "stopped" && o.stoppedAt !== null) {
+      this.sheet.mark(o.stoppedAt, STOP_STYLE, "", false);
+      this.sheet.scrollTo(o.stoppedAt);
     }
   }
 
-  private begin(): boolean {
-    if (!this.score) {
-      this.message = "先に楽譜を読んでください";
-      return false;
-    }
-    this.message = "";
+  /** 練習を始める（構える間を数えてから、前カウントへ。C6）。数えている間の重ね押しは何もしない。 */
+  start(feedPath: string | null = null) {
+    if (!this.score || this.busy) return;
+    this.feedPath = feedPath;
+    this.notice = null;
     this.outcome = null;
+    this.result = null;
+    this.items = [];
     this.received = null;
+    this.recent = [];
+    this.live = null;
     this.sheet.clearMarks();
-    this.running = true;
+    this.sheet.showCursorAt(Number.NEGATIVE_INFINITY);
+    this.countIn = {
+      beat: 0,
+      beats: this.countInBeats,
+    };
+    this.busy = true;
+    this.phase = "ready";
+    this.readyLeft = READY_SECONDS;
     this.screen = "practice";
-    return true;
+    this.ready.start();
   }
 
-  async start() {
-    if (!this.begin()) return;
+  /** 構える間が終わったら、回を始める。 */
+  private async go() {
+    this.running = true;
+    this.phase = "countin";
+    const tempo = quarterTempo(this.bpm, this.beat);
     try {
-      await startPractice(quarterTempo(this.bpm, this.beat), this.onEvent);
+      if (this.feedPath !== null)
+        await feedMidiFile(this.feedPath.trim(), tempo, this.onEvent);
+      else await startPractice(tempo, this.onEvent);
     } catch (e) {
       this.running = false;
+      this.busy = false;
       this.screen = "prep";
-      this.message = `始められない：${e}`;
+      this.notice = { kind: "cannot", message: String(e) };
     }
   }
 
-  async feed(midiPath: string) {
-    if (!this.begin()) return;
-    try {
-      await feedMidiFile(
-        midiPath.trim(),
-        quarterTempo(this.bpm, this.beat),
-        this.onEvent,
-      );
-    } catch (e) {
-      this.running = false;
-      this.screen = "prep";
-      this.message = `始められない：${e}`;
-    }
-  }
-
+  /** 止める（構える間なら始めない。演奏中なら回を閉じて記録しない。仕様書 10-1）。 */
   async stop() {
-    try {
-      await stopPractice();
-    } catch (e) {
-      this.message = String(e);
+    const wasRunning = this.running;
+    this.ready.cancel();
+    if (wasRunning) {
+      try {
+        await stopPractice();
+      } catch (e) {
+        this.notice = { kind: "cannot", message: String(e) };
+      }
     }
     cancelAnimationFrame(this.frame);
     this.clock = null;
     this.running = false;
+    this.busy = false;
     this.sheet.clearMarks();
+    this.sheet.showCursorAt(Number.NEGATIVE_INFINITY);
     this.screen = "prep";
+    if (wasRunning && this.notice === null) this.notice = { kind: "stopped" };
   }
 
-  /** 準備の画面へ戻る（結果の画面の「もう一度」の手前）。 */
+  /** 準備の画面へ戻る。 */
   toPrep() {
     this.outcome = null;
+    this.notice = null;
     this.sheet.clearMarks();
     this.screen = "prep";
   }
@@ -209,8 +354,51 @@ class Session {
   /** 曲の選択へ戻る。 */
   toOpen() {
     this.outcome = null;
+    this.notice = null;
     this.sheet.clearMarks();
     this.screen = "open";
+  }
+
+  /** 結果の画面から振り返りへ（C8）。 */
+  toReview(index = this.selected) {
+    if (this.items.length === 0) return;
+    this.screen = "review";
+    this.select(index);
+  }
+
+  /** 振り返りから結果の画面へ戻る。 */
+  backToResult() {
+    this.screen = "result";
+    this.drawFinal();
+  }
+
+  /** 振り返りで誤りを選ぶ。その回の印を描き、選んだ音を囲む。 */
+  select(index: number) {
+    const n = this.items.length;
+    if (n === 0) return;
+    this.selected = Math.min(n - 1, Math.max(0, index));
+    const it = this.items[this.selected];
+    this.showPass(it.pass);
+    if (it.refIndex !== null) this.sheet.scrollTo(it.refIndex);
+  }
+
+  /** 振り返りで、その回の誤りの印だけを描く。選んだ誤りがその回にあれば囲む。 */
+  showPass(pass: number) {
+    this.shownPass = pass;
+    this.sheet.clearMarks();
+    const o = this.outcome;
+    if (!o || o.kind === "invalid" || !this.score) return;
+    const score = this.score;
+    const passOf = (ref: number) => score.notes[ref]?.written[0]?.pass;
+    for (const m of o.mistakes)
+      if (passOf(m.refIndex) === pass)
+        this.sheet.mark(m.refIndex, markStyle(m.kind));
+    if (o.kind === "stopped" && o.stoppedAt !== null)
+      if (passOf(o.stoppedAt) === pass)
+        this.sheet.mark(o.stoppedAt, STOP_STYLE, "", false);
+    const it = this.items[this.selected];
+    if (it?.pass === pass && it.refIndex !== null)
+      this.sheet.mark(it.refIndex, selectStyle(CAT[it.kind]), "", false);
   }
 }
 

@@ -1,0 +1,69 @@
+<script lang="ts">
+// 位置の帯（ボードの band）：回ごとの行に、小節の升と、そこにある誤りの印を並べる（仕様書 9 章、C11）。
+import type { BandCell } from "../lib/review";
+import { CAT } from "../lib/words";
+
+let {
+  rows,
+  measureCount,
+  stop = null,
+}: {
+  rows: { pass: number; cells: BandCell[] }[];
+  measureCount: number;
+  stop?: { measureIndex: number; pass: number; frac: number } | null;
+} = $props();
+
+const W = 936;
+const LW = 60;
+const RH = 24;
+const GAP = 6;
+const cw = $derived((W - LW) / Math.max(1, measureCount));
+const H = $derived(rows.length * (RH + GAP) - GAP + 2);
+const fit = $derived(Math.max(0, Math.floor((cw - 25 - 5) / 8.5) + 1));
+const n = (v: number) => Math.round(v * 100) / 100;
+
+function after(pass: number, m: number): boolean {
+  return (
+    stop !== null &&
+    (pass > stop.pass || (pass === stop.pass && m > stop.measureIndex))
+  );
+}
+</script>
+
+<svg class="band" viewBox="0 0 {W} {H}" role="img" aria-label="小節ごとの誤りの位置">
+  {#each rows as row, r}
+    {@const y = 1 + r * (RH + GAP)}
+    <text class="rl" x="0" y={n(y + 16.5)}>{row.pass} 回目</text>
+    {#each row.cells as c}
+      {@const x = LW + c.measureIndex * cw}
+      {@const af = after(row.pass, c.measureIndex)}
+      <g>
+        <rect class={af ? "cell after" : "cell"} x={n(x + 1.5)} y={y} width={n(cw - 3)} height={RH} rx="6" />
+        {#if cw >= 22}
+          <text class={af ? "bn after" : "bn"} x={n(x + 6)} y={y + 16}>{c.measureIndex + 1}</text>
+        {/if}
+        {#each c.kinds.slice(0, fit) as k, j}
+          {@const cx = x + (cw >= 22 ? 25 : cw / 2) + j * 8.5}
+          {@const cy = y + RH / 2}
+          {#if k === "early"}
+            <path class="m f {CAT[k]}" d="M{n(cx - 3.5)} {n(cy)} L{n(cx + 3)} {n(cy - 3.6)} V{n(cy + 3.6)} Z" />
+          {:else if k === "late"}
+            <path class="m f {CAT[k]}" d="M{n(cx + 3.5)} {n(cy)} L{n(cx - 3)} {n(cy - 3.6)} V{n(cy + 3.6)} Z" />
+          {:else if k === "wrong"}
+            <path class="m {CAT[k]}" d="M{n(cx - 2.8)} {n(cy - 2.8)} L{n(cx + 2.8)} {n(cy + 2.8)} M{n(cx + 2.8)} {n(cy - 2.8)} L{n(cx - 2.8)} {n(cy + 2.8)}" />
+          {:else if k === "missed"}
+            <circle class="m {CAT[k]}" cx={n(cx)} cy={n(cy)} r="3" stroke-dasharray="1.8 1.4" />
+          {:else if k === "extra"}
+            <path class="m {CAT[k]}" d="M{n(cx)} {n(cy - 3.5)} V{n(cy + 3.5)} M{n(cx - 3.5)} {n(cy)} H{n(cx + 3.5)}" />
+          {:else}
+            <path class="m {CAT[k]}" d="M{n(cx - 3.5)} {n(cy)} H{n(cx + 3.5)} M{n(cx - 3.5)} {n(cy - 2.6)} V{n(cy + 2.6)} M{n(cx + 3.5)} {n(cy - 2.6)} V{n(cy + 2.6)}" />
+          {/if}
+        {/each}
+      </g>
+    {/each}
+    {#if stop !== null && row.pass === stop.pass}
+      {@const sx = LW + stop.measureIndex * cw + 3 + (cw - 6) * stop.frac}
+      <line class="stp" x1={n(sx)} y1={y + 2} x2={n(sx)} y2={y + RH - 2} />
+    {/if}
+  {/each}
+</svg>

@@ -152,6 +152,17 @@ export class Sheet {
     this.at = moveCursor(this.osmd, this.at, step);
   }
 
+  /** お手本の ref_index の音が見えるよう、楽譜を横に送る。 */
+  scrollTo(refIndex: number): void {
+    const w = this.score?.notes[refIndex]?.written[0];
+    const o = w === undefined ? undefined : this.byCoreId.get(w.id);
+    if (o === undefined) return;
+    noteheadOf(this.osmd, this.notes[o])?.scrollIntoView({
+      inline: "center",
+      block: "nearest",
+    });
+  }
+
   /** 印を消す。 */
   clearMarks(): void {
     this.layer = resetMarkLayer(this.container);

@@ -19,7 +19,7 @@ use etudition_engine::session::{OpenSession, PracticeSetup, RunMode, open_sessio
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime};
 
-use crate::view::{LiveEvent, ScoreView, TempoView};
+use crate::view::{LiveEvent, LoadErrorView, ScoreView, TempoView};
 
 /// 読み込んだ楽譜。
 pub struct Loaded {
@@ -62,19 +62,11 @@ impl AppState {
 }
 
 /// 楽譜を読み、採点に使えるかを確かめる（B07、REQ-105）。戻り値の2つ目は画面に渡す楽譜。
-pub fn load(bytes: Vec<u8>) -> Result<(Loaded, ScoreView), String> {
-    let loaded = read_score(&bytes).map_err(|e| format!("読めない楽譜: {e}"))?;
+pub fn load(bytes: Vec<u8>) -> Result<(Loaded, ScoreView), LoadErrorView> {
+    let loaded = read_score(&bytes).map_err(|_| LoadErrorView::broken())?;
     let expansion = expand(&loaded.score);
-    check_playable(&expansion).map_err(|issues| {
-        let list: Vec<String> = issues
-            .iter()
-            .map(|i| match i.measure_index {
-                Some(m) => format!("{}（小節 {}）: {}", i.element, m + 1, i.detail),
-                None => format!("{}: {}", i.element, i.detail),
-            })
-            .collect();
-        format!("採点に使えない楽譜：{}", list.join("、"))
-    })?;
+    check_playable(&expansion)
+        .map_err(|issues| LoadErrorView::from_issues(&issues, expansion.sounding.is_empty()))?;
     let meter = Meter::of(&loaded.score);
     let view = ScoreView::new(
         loaded.xml,
@@ -84,7 +76,8 @@ pub fn load(bytes: Vec<u8>) -> Result<(Loaded, ScoreView), String> {
         loaded.score.measures.len(),
         meter.beat(),
         loaded.score.marked_tempo,
-    )?;
+    )
+    .map_err(|_| LoadErrorView::broken())?;
     Ok((
         Loaded {
             bytes,
@@ -171,10 +164,16 @@ pub fn end<R: Runtime>(app: &AppHandle<R>) {
 
 /// 楽譜を読む。
 #[tauri::command]
-pub fn load_score(path: String, state: tauri::State<'_, AppState>) -> Result<ScoreView, String> {
-    let bytes = std::fs::read(&path).map_err(|e| format!("{path} を開けない: {e}"))?;
+pub fn load_score(
+    path: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<ScoreView, LoadErrorView> {
+    let bytes = std::fs::read(&path).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => LoadErrorView::not_found(),
+        _ => LoadErrorView::broken(),
+    })?;
     let (loaded, view) = load(bytes)?;
-    *lock(&state.loaded)? = Some(Arc::new(loaded));
+    *lock(&state.loaded).map_err(|_| LoadErrorView::broken())? = Some(Arc::new(loaded));
     Ok(view)
 }
 
@@ -455,7 +454,7 @@ mod tests {
     fn unplayable_score_is_refused_with_reasons() {
         let xml = br#"<?xml version="1.0"?><score-partwise><part-list/><part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes><note><rest/><duration>4</duration></note></measure></part></score-partwise>"#;
         let err = load(xml.to_vec()).err().unwrap();
-        assert!(err.contains("採点に使えない楽譜"), "{err}");
+        assert_eq!(err.reason, "音符が 1 つもありません。");
     }
 
     /// 1a-6 の結合（AI の部分）：開発用のビルドの入口から流し込みを始め、本物の Channel で音ごとの判定と結果が届く。

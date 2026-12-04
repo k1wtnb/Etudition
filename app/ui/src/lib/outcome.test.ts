@@ -43,9 +43,15 @@ describe("回の終わり方ごとの表示（仕様書 10-1）", () => {
     expect(o).toEqual({
       kind: "scored",
       items: [
-        { name: "音程", score: "66.6666", errors: 1, of: 3 },
-        { name: "タイミング", score: "100.0000", errors: 0, of: 3 },
-        { name: "音の長さ", score: "100.0000", errors: 0, of: 3 },
+        { name: "音程", score: "66.6666", errors: 1, of: 3, passed: false },
+        {
+          name: "タイミング",
+          score: "100.0000",
+          errors: 0,
+          of: 3,
+          passed: null,
+        },
+        { name: "音の長さ", score: "100.0000", errors: 0, of: 3, passed: true },
       ],
       passed: false,
       cap: false,

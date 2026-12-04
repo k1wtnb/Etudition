@@ -5,7 +5,7 @@
 use etudition_core::expand::{ExpandedMeasure, SoundingNote};
 use etudition_core::perf::PlayedNote;
 use etudition_core::quarters::Quarters;
-use etudition_core::score::WrittenNote;
+use etudition_core::score::{Issue, WrittenNote};
 use etudition_core::scoring::{
     DurationResult, EndKind, ItemScore, NoteMark, PitchResult, RunResult, TimingResult,
 };
@@ -412,27 +412,136 @@ fn record(r: RecordStatus) -> RecordView {
     }
 }
 
-/// 無効の回で、次にすることの案内（Q-52 の C）。
+/// 無効の回で、次にすることの案内（Q-52 の C。文言はモダン版のボード、UI-03）。
 fn advice(r: InvalidReason) -> String {
     match r {
         InvalidReason::Disconnected => {
-            "MIDI の機器の接続（ケーブルと電源）を確かめて、もう一度始めてください。".into()
+            "ケーブルと電源を確認してから、もう一度練習を始めてください。".into()
         }
-        InvalidReason::Overflow { .. } => {
-            "音を受け取りきれませんでした。ほかのアプリを閉じてから、もう一度始めてください。"
-                .into()
-        }
+        InvalidReason::Overflow { .. } => "もう一度練習を始めてください。".into(),
         InvalidReason::AudioLost => {
-            "音を出す機器（スピーカーやイヤホン）の接続を確かめて、もう一度始めてください。".into()
+            "スピーカーやイヤホンの接続を確認してから、もう一度練習を始めてください。".into()
         }
     }
 }
 
+/// 無効の理由（文言はモダン版のボード、UI-03）。
 fn reason(r: InvalidReason) -> String {
     match r {
-        InvalidReason::Disconnected => "MIDI の接続が切れた".into(),
-        InvalidReason::Overflow { count } => format!("受信のあふれ（{count} 件）"),
-        InvalidReason::AudioLost => "音声の出力先がなくなった".into(),
+        InvalidReason::Disconnected => {
+            "MIDI 機器の接続が切れたため、この回は採点していません。".into()
+        }
+        InvalidReason::Overflow { count } => {
+            format!("MIDI 入力を {count} 件取りこぼしたため、この回は採点していません。")
+        }
+        InvalidReason::AudioLost => {
+            "音声の出力先が使えなくなったため、この回は採点していません。".into()
+        }
+    }
+}
+
+/// 楽譜を開けなかった理由（仕様書 5 章、REQ-105。画面はボードの 04 の形で示す）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../../ui/src/lib/bindings/")]
+pub struct LoadErrorView {
+    /// 理由（1文）。
+    pub reason: String,
+    /// 次にすること（1文）。
+    pub advice: String,
+    /// 対応していない記号（理由が記号のときだけ。ほかは空）。
+    pub symbols: Vec<SymbolView>,
+}
+
+/// 対応していない記号の1つ。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export, export_to = "../../ui/src/lib/bindings/")]
+pub struct SymbolView {
+    /// 記号の日本語の名前（分からなければ空）。
+    pub name: String,
+    /// MusicXML の要素や属性の名前。
+    pub element: String,
+    /// 小節の文書の中の順番（0 始まり。画面は 1 を足して示す）。小節の外なら `null`。
+    pub measure_index: Option<u32>,
+}
+
+/// 要素の日本語の名前（画面に出す。知らない要素は空）。
+fn symbol_name(element: &str) -> &'static str {
+    match element {
+        "tremolo" => "トレモロ",
+        "glissando" => "グリッサンド",
+        "slide" => "スライド",
+        "arpeggiate" => "アルペジオ",
+        "non-arpeggiate" => "アルペジオの否定",
+        "harmony" => "コードネーム",
+        "tie" => "タイ",
+        "words" => "文字の指示",
+        "ending" => "かっこ",
+        "repeat" => "繰り返し",
+        "note" => "音符",
+        e if e.starts_with("sound@") => "再生の指定",
+        _ => "",
+    }
+}
+
+impl LoadErrorView {
+    fn new(reason: &str, advice: &str) -> LoadErrorView {
+        LoadErrorView {
+            reason: reason.into(),
+            advice: advice.into(),
+            symbols: Vec::new(),
+        }
+    }
+
+    /// ファイルが見つからない。
+    pub fn not_found() -> LoadErrorView {
+        LoadErrorView::new("ファイルが見つかりません。", "別の楽譜を開いてください。")
+    }
+
+    /// ファイルが読めない（壊れている、MusicXML でない）。
+    pub fn broken() -> LoadErrorView {
+        LoadErrorView::new(
+            "ファイルが壊れています。",
+            "楽譜作成ソフトから書き出し直してください。",
+        )
+    }
+
+    /// 採点に使えない楽譜の理由の一覧から作る（文言はモダン版のボードの 04）。
+    pub fn from_issues(issues: &[Issue], no_notes: bool) -> LoadErrorView {
+        if issues.iter().any(|i| i.element == "part") {
+            return LoadErrorView::new(
+                "パートが 2 つ以上あります。",
+                "練習するパートだけを書き出してから、開いてください。",
+            );
+        }
+        if issues
+            .iter()
+            .any(|i| i.element == "repeat" && i.detail.contains("繰り返しの展開"))
+        {
+            return LoadErrorView::new(
+                "繰り返しが終わらない形になっています。",
+                "繰り返しの記号を直してから、書き出し直してください。",
+            );
+        }
+        let symbols: Vec<SymbolView> = issues
+            .iter()
+            .filter(|i| !(i.element == "note" && i.measure_index.is_none()))
+            .map(|i| SymbolView {
+                name: symbol_name(&i.element).into(),
+                element: i.element.clone(),
+                measure_index: i.measure_index.and_then(|m| u32::try_from(m).ok()),
+            })
+            .collect();
+        if symbols.is_empty() && no_notes {
+            return LoadErrorView::new(
+                "音符が 1 つもありません。",
+                "音符のある楽譜を開いてください。",
+            );
+        }
+        LoadErrorView {
+            reason: format!("対応していない記号が {} つあります。", symbols.len()),
+            advice: "これらの記号を消して書き出し直してから、開いてください。".into(),
+            symbols,
+        }
     }
 }
 
@@ -532,18 +641,18 @@ mod tests {
         let cases = [
             (
                 InvalidReason::Disconnected,
-                "MIDI の接続が切れた",
-                "MIDI の機器",
+                "MIDI 機器の接続が切れたため、この回は採点していません。",
+                "ケーブルと電源",
             ),
             (
                 InvalidReason::Overflow { count: 3 },
-                "受信のあふれ（3 件）",
-                "ほかのアプリ",
+                "MIDI 入力を 3 件取りこぼしたため、この回は採点していません。",
+                "もう一度",
             ),
             (
                 InvalidReason::AudioLost,
-                "音声の出力先がなくなった",
-                "音を出す機器",
+                "音声の出力先が使えなくなったため、この回は採点していません。",
+                "スピーカーやイヤホン",
             ),
         ];
         for (why, text, hint) in cases {
@@ -557,8 +666,44 @@ mod tests {
             };
             assert_eq!(reason, text);
             assert!(advice.contains(hint), "{advice}");
-            assert!(advice.contains("もう一度始めて"), "{advice}");
+            assert!(
+                advice.ends_with("もう一度練習を始めてください。"),
+                "{advice}"
+            );
         }
+    }
+
+    fn issue(m: Option<usize>, element: &str, detail: &str) -> Issue {
+        Issue {
+            measure_index: m,
+            element: element.into(),
+            detail: detail.into(),
+        }
+    }
+
+    /// 開けない楽譜の理由は、ボードの 04 の文言の形で渡す（REQ-105、UI-03）。
+    #[test]
+    fn load_error_names_the_reason_and_symbols() {
+        let e = LoadErrorView::from_issues(
+            &[
+                issue(Some(4), "tremolo", "読まない"),
+                issue(Some(11), "glissando", "読まない"),
+            ],
+            false,
+        );
+        assert_eq!(e.reason, "対応していない記号が 2 つあります。");
+        assert_eq!(e.symbols[0].name, "トレモロ");
+        assert_eq!(e.symbols[1].measure_index, Some(11));
+        let parts = LoadErrorView::from_issues(&[issue(None, "part", "2つ以上")], false);
+        assert_eq!(parts.reason, "パートが 2 つ以上あります。");
+        assert!(parts.symbols.is_empty());
+        let empty = LoadErrorView::from_issues(&[issue(None, "note", "音高のある音符が0個")], true);
+        assert_eq!(empty.reason, "音符が 1 つもありません。");
+        let rep = LoadErrorView::from_issues(
+            &[issue(Some(3), "repeat", "繰り返しの展開が終わらない（…）")],
+            false,
+        );
+        assert_eq!(rep.reason, "繰り返しが終わらない形になっています。");
     }
 
     #[test]

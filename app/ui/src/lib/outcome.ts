@@ -9,7 +9,14 @@ export type Outcome =
   | {
       kind: "scored";
       /** 3項目の点数（SR-17 の形）。 */
-      items: { name: string; score: string; errors: number; of: number }[];
+      /** `passed` は項目ごとの合否（合否に使わない項目は null。REQ-114）。 */
+      items: {
+        name: string;
+        score: string;
+        errors: number;
+        of: number;
+        passed: boolean | null;
+      }[];
       /** 合否（core の判定をそのまま使う）。 */
       passed: boolean;
       cap: boolean;
@@ -80,12 +87,18 @@ export function outcomeOf(ev: LiveEvent): Outcome | null {
   }
   const item = (
     name: string,
-    v: { q: number; errors: number; denominator: number },
+    v: {
+      q: number;
+      errors: number;
+      denominator: number;
+      passed: boolean | null;
+    },
   ) => ({
     name,
     score: formatScore(v.q),
     errors: v.errors,
     of: v.denominator,
+    passed: v.passed,
   });
   return {
     kind: "scored",
