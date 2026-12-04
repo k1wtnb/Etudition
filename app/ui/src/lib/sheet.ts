@@ -173,16 +173,20 @@ export class Sheet {
     this.keepCursorInView();
   }
 
-  /** カーソルが楽譜の枠の左右の端（幅の 1 割）に寄ったら、枠の左から 3 割の所へ横に送る。 */
+  /** カーソルが楽譜の見えている所（紙の枠）から外れたら、上下・左右に送って枠の中ほどに出す。 */
   private keepCursorInView(): void {
     const el = this.osmd.cursor?.cursorElement;
     if (!el) return;
+    const frame = this.container.closest(".paper") ?? this.container;
     const r = el.getBoundingClientRect();
-    const box = this.container.getBoundingClientRect();
-    if (box.width === 0) return;
-    const edge = box.width * 0.1;
-    if (r.left < box.left + edge || r.right > box.right - edge)
-      this.container.scrollLeft += r.left - box.left - box.width * 0.3;
+    const box = frame.getBoundingClientRect();
+    if (box.width === 0 || box.height === 0) return;
+    const inside =
+      r.left >= box.left + box.width * 0.05 &&
+      r.right <= box.right - box.width * 0.1 &&
+      r.top >= box.top &&
+      r.bottom <= box.bottom;
+    if (!inside) el.scrollIntoView({ block: "center", inline: "center" });
   }
 
   /** お手本の ref_index の音が見えるよう、楽譜を横に送る。 */
