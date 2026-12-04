@@ -149,6 +149,16 @@ class Session {
     return best || 4 * this.beatQ;
   }
 
+  /** 「練習を始める」「もう一度」が押せるか。 */
+  get canStart(): boolean {
+    return this.score !== null && !this.busy;
+  }
+
+  /** 楽譜を開く（Ctrl+O）。ファイルの選択の窓は T7 で足す。 */
+  openScore() {
+    this.toOpen();
+  }
+
   /** 前カウントの拍の数（1 小節）。 */
   get countInBeats(): number {
     return Math.max(1, Math.round(this.fullMeasureQ / this.beatQ));
