@@ -201,8 +201,12 @@ class Session {
       }
       if (!alive) return;
       this.devices = s;
-      // 機器が外れた・別の機器に替わったら、前の試し弾きを閉じる
-      if (s.midi !== this.trialDevice) this.closeTrial();
+      // 機器が外れたら閉じる。別の機器に替わったら開き直す（古い入力は Rust の TrialSlot::start が閉じて置き換える）
+      if (s.midi === null) this.closeTrial();
+      else if (this.trialOpen && s.midi !== this.trialDevice) {
+        this.trialOpen = false;
+        this.trialNote = null;
+      }
       if (s.midi !== null && !this.trialOpen) {
         this.trialOpen = true;
         this.trialDevice = s.midi;
@@ -285,8 +289,12 @@ class Session {
     return Math.max(1, Math.round(this.fullMeasureQ / this.beatQ));
   }
 
-  /** 1 小節の長さ（四分音符の数。前カウントの長さ）。 */
+  /** 1 小節の長さ（四分音符の数）。拍子が読めればその長さ（分子 × 4 ÷ 分母）、読めなければ小節の間隔から。 */
   get measureQ(): number {
+    const [n, d] = (this.summary?.timeSignature ?? "")
+      .split("/")
+      .map((x) => Number.parseInt(x, 10));
+    if (n > 0 && d > 0) return (n * 4) / d;
     return this.fullMeasureQ;
   }
 

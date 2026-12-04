@@ -24,7 +24,9 @@ const GAP = 6;
 const cw = $derived((W - LW) / Math.max(1, measureCount));
 const H = $derived(rows.length * (RH + GAP) - GAP + 2);
 // 升に並べる印の数（狭い升でも 1 つは描く。どの小節を振り返るかが読めるように）
-const fit = $derived(Math.max(1, Math.floor((cw - 25 - 5) / 8.5) + 1));
+// 番号と、その右の印が両方収まる升（印の右端 25＋3.5 が升の右端 cw−1.5 の内）。狭い升は番号を省き、印を中央に 1 つ置く
+const wide = $derived(cw >= 30);
+const fit = $derived(wide ? Math.floor((cw - 25 - 5) / 8.5) + 1 : 1);
 const n = (v: number) => Math.round(v * 100) / 100;
 
 // 弾いていない升（止まった位置より後と、始めた位置より前）。弾いた順（展開した小節の列）で比べる
@@ -45,11 +47,11 @@ function after(visit: number): boolean {
       {@const af = after(c.visit)}
       <g>
         <rect class={af ? "cell after" : "cell"} x={n(x + 1.5)} y={y} width={n(cw - 3)} height={RH} rx="6" />
-        {#if cw >= 22}
+        {#if wide}
           <text class={af ? "bn after" : "bn"} x={n(x + 6)} y={y + 16}>{c.measureIndex + 1}</text>
         {/if}
         {#each c.kinds.slice(0, fit) as k, j}
-          {@const cx = x + (cw >= 22 ? 25 : cw / 2) + j * 8.5}
+          {@const cx = x + (wide ? 25 : cw / 2) + j * 8.5}
           {@const cy = y + RH / 2}
           {#if k === "early"}
             <path class="m f {CAT[k]}" d="M{n(cx - 3.5)} {n(cy)} L{n(cx + 3)} {n(cy - 3.6)} V{n(cy + 3.6)} Z" />
