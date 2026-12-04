@@ -73,6 +73,8 @@ class Session {
   /** 試し弾きで最後に受けた鍵（Q-58）。 */
   trialNote: number | null = $state(null);
   private trialOpen = false;
+  /** 試し弾きで開いている MIDI 機器の名前（機器が替わったら開き直す）。 */
+  private trialDevice: string | null = null;
   /** 最近の曲（新しい順。C4）。 */
   library: RecentView[] = $state([]);
   /** 開けなかった楽譜（ボードの 04）。 */
@@ -199,17 +201,20 @@ class Session {
       }
       if (!alive) return;
       this.devices = s;
-      if (s.midi === null) {
-        this.closeTrial();
-      } else if (!this.trialOpen) {
+      // 機器が外れた・別の機器に替わったら、前の試し弾きを閉じる
+      if (s.midi !== this.trialDevice) this.closeTrial();
+      if (s.midi !== null && !this.trialOpen) {
         this.trialOpen = true;
+        this.trialDevice = s.midi;
         try {
           await startTrial((n) => {
             if (this.trialOpen) this.trialNote = n.note;
           });
           if (!alive) this.closeTrial();
         } catch {
+          // 練習の回を閉じている間などは開けない。次のポーリングで開き直す
           this.trialOpen = false;
+          this.trialDevice = null;
         }
       }
     };
@@ -225,6 +230,7 @@ class Session {
   /** 試し弾きを終える（構える間に入るとき、準備の画面を離れるとき）。 */
   private closeTrial() {
     this.trialNote = null;
+    this.trialDevice = null;
     if (!this.trialOpen) return;
     this.trialOpen = false;
     stopTrial().catch(() => {});
@@ -270,7 +276,18 @@ class Session {
 
   /** 前カウントの拍の数（1 小節）。 */
   get countInBeats(): number {
+    // クリックの数は拍子の分子（6/8 は 6 回。engine の Meter::clicks と同じ）
+    const n = Number.parseInt(
+      this.summary?.timeSignature.split("/")[0] ?? "",
+      10,
+    );
+    if (Number.isFinite(n) && n > 0) return n;
     return Math.max(1, Math.round(this.fullMeasureQ / this.beatQ));
+  }
+
+  /** 1 小節の長さ（四分音符の数。前カウントの長さ）。 */
+  get measureQ(): number {
+    return this.fullMeasureQ;
   }
 
   async load(path: string): Promise<boolean> {
@@ -303,6 +320,8 @@ class Session {
             ? (e as LoadErrorView)
             : { reason: String(e), advice: "", symbols: [] },
       };
+      // 開けなかった理由は曲の選択の画面が示す（準備・結果・振り返りの画面から開いたときも、そこへ移る）
+      this.screen = "open";
       return false;
     }
   }

@@ -1,6 +1,6 @@
 <script lang="ts">
 // 結果の画面（ボードの 09〜11・13・14）：合否と項目ごとの合否（C7）、誤りの数と位置の帯（C11）、テンポ ±（C12）。
-import { bandRows, counts, stopPlace } from "../lib/review";
+import { bandRows, counts, stopPlace, stopVisit } from "../lib/review";
 import { session } from "../lib/session.svelte";
 import { failSentence, stalledSentence, startedSentence, T, WORD } from "../lib/words";
 import Band from "../parts/Band.svelte";
@@ -17,7 +17,12 @@ const stop = $derived.by(() => {
   if (o?.kind !== "stopped" || !session.score) return null;
   const p = stopPlace(session.score, o.stoppedAt);
   if (!p) return null;
-  return { measureIndex: p.measureIndex, pass: p.pass, frac: Math.min(1, p.offset / (session.countInBeats * session.beatQ)) };
+  return {
+    visit: stopVisit(session.score, o.stoppedAt),
+    measureIndex: p.measureIndex,
+    pass: p.pass,
+    frac: Math.min(1, p.offset / session.measureQ),
+  };
 });
 const failed = $derived(
   o?.kind === "scored" ? o.items.filter((i) => i.passed === false).map((i) => i.name) : [],
@@ -39,6 +44,7 @@ const failed = $derived(
       <span class="vi neu"><Icon name="ban" cls="i28" /></span>
       <span class="vw">{T.invalid}</span>
       <div class="why">{o.reason}</div>
+      {#if session.runStart}<div class="todo">{startedSentence(session.runStart.measureIndex, session.runStart.pass)}</div>{/if}
       <div class="todo">{o.advice}</div>
       {#if o.recordError !== null}<div class="todo">{T.noRecord}</div>{/if}
       <div class="acts">

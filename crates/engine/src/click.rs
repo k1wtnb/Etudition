@@ -53,17 +53,11 @@ impl ClickPlan {
         ClickPlan::from(timing, meter, expansion, Quarters::ZERO)
     }
 
-    /// 位置 `from` から始める回（REQ-116）：前カウントは `from` の前の 1 小節、その後は曲の間。
-    /// `from` はクリックの単位の倍数（小節の頭）とする。`index` は前カウントの最初のクリックを 0 として数える。
+    /// 位置 `from` から始める回（REQ-116）：前カウントは `from` の前の 1 小節（終わりがちょうど `from`）、
+    /// その後は曲の間（楽譜の位置 0 からのクリックの格子のうち、`from` 以後）。`index` は列の順。
     pub fn from(timing: &Timing, meter: Meter, expansion: &Expansion, from: Quarters) -> ClickPlan {
         let unit = meter.click_unit();
         let n = i64::from(meter.clicks());
-        // `from` が単位の何個目か（小節の頭は単位の倍数。端数は切り捨て）
-        let k0 = i64::try_from(
-            (i128::from(from.num()) * i128::from(unit.den()))
-                .div_euclid(i128::from(from.den()) * i128::from(unit.num())),
-        )
-        .unwrap_or(0);
         let measure = meter.measure();
         let beat = meter.beat();
         let end = expansion
@@ -72,26 +66,43 @@ impl ClickPlan {
             .map(|s| s.start + s.duration)
             .max()
             .unwrap_or(Quarters::ZERO);
-        let mut clicks = Vec::new();
-        let mut k = k0 - n;
-        loop {
-            let p = Quarters::new(unit.num() * k, unit.den());
-            if k >= k0 && p >= end {
-                break;
-            }
-            let level = if is_multiple(p, measure) {
+        let level_of = |p: Quarters| {
+            if is_multiple(p, measure) {
                 2
             } else if is_multiple(p, beat) {
                 1
             } else {
                 0
-            };
+            }
+        };
+        let mut clicks = Vec::new();
+        let mut push = |p: Quarters, count_in: bool, level: u8| {
             clicks.push(PlannedClick {
-                index: u32::try_from(k - k0 + n).unwrap_or(u32::MAX),
+                index: u32::try_from(clicks.len()).unwrap_or(u32::MAX),
                 scheduled_ns: position_to_ns(timing, p),
-                count_in: k < k0,
+                count_in,
                 level,
             });
+        };
+        // 前カウント：強さは前カウントの頭からの位置で決める（全曲の回は、これまでと同じ）
+        for j in 0..n {
+            let off = Quarters::new(unit.num() * j, unit.den());
+            push(from - measure + off, true, level_of(off));
+        }
+        // 曲の間：`from` 以後の、単位の倍数の位置（端数のある弱起の頭から始めても、拍の格子からずらさない）
+        let mut k = i64::try_from(
+            (i128::from(from.num()) * i128::from(unit.den()))
+                .div_euclid(i128::from(from.den()) * i128::from(unit.num())),
+        )
+        .unwrap_or(0);
+        loop {
+            let p = Quarters::new(unit.num() * k, unit.den());
+            if p >= end {
+                break;
+            }
+            if p >= from {
+                push(p, false, level_of(p));
+            }
             k += 1;
         }
         ClickPlan { clicks }

@@ -163,6 +163,7 @@ describe("位置の帯と今の位置", () => {
       [2, [1]],
     ]);
     expect(rows[1].cells[0].kinds).toEqual(["length", "extra"]);
+    expect(rows.flatMap((r) => r.cells.map((c) => c.visit))).toEqual([0, 1, 2]);
   });
 
   it("位置から、今の小節・回・拍を求める（最後の小節は曲の終わりまで）", () => {
@@ -185,10 +186,10 @@ describe("位置の帯と今の位置", () => {
     expect(stopPlace(score, null)).toBeNull();
   });
 
-  it("ここから始める：止まった小節の、その回の番号（最初の小節と不明は null）", () => {
+  it("ここから始める：止まった小節の、その回の番号（最初の小節は 0、不明は null）", () => {
     expect(stopVisit(score, 2)).toBe(2);
     expect(stopVisit(score, 1)).toBe(1);
-    expect(stopVisit(score, 0)).toBeNull();
+    expect(stopVisit(score, 0)).toBe(0);
     expect(stopVisit(score, null)).toBeNull();
   });
 });

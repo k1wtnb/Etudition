@@ -102,14 +102,17 @@ pub fn start_trial(
     events: Channel<TrialNote>,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), String> {
-    state
-        .trial
-        .start(|| {
-            TrialInput::open(move |note| {
-                let _ = events.send(TrialNote { note });
+    // 練習の回が閉じ終わるまでは開かない（同じ入力を二重に開かない）
+    crate::practice::while_idle(&state, || {
+        state
+            .trial
+            .start(|| {
+                TrialInput::open(move |note| {
+                    let _ = events.send(TrialNote { note });
+                })
             })
-        })
-        .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())
+    })
 }
 
 /// 試し弾きを終える（構える間に入るとき、準備の画面を離れるとき）。

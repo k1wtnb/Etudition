@@ -107,13 +107,13 @@ pub fn timing_of(tempo: TempoView, loaded: &Loaded, from: Quarters) -> Result<Ti
 }
 
 /// 止まった位置から始める回のお手本と始めた位置（REQ-116）。`from_visit` は展開した小節の列の番号。
-/// 指定がない・最初の小節のときは全曲の回。範囲の外、その位置から後に音がないときは誤り。
+/// 指定がないときは全曲の回（最初の小節 `Some(0)` を指定したときも、始めた位置として記録する）。範囲の外、その位置から後に音がないときは誤り。
 pub fn start_of(
     loaded: &Loaded,
     from_visit: Option<u32>,
 ) -> Result<Option<(Expansion, StartPoint)>, String> {
     match from_visit.map(|v| usize::try_from(v).unwrap_or(usize::MAX)) {
-        None | Some(0) => Ok(None),
+        None => Ok(None),
         Some(v) => loaded
             .expansion
             .from_visit(v)
@@ -184,6 +184,16 @@ pub fn begin(state: &AppState) -> Result<Arc<AtomicBool>, String> {
     let stop = Arc::new(AtomicBool::new(false));
     *running = Some(Arc::clone(&stop));
     Ok(stop)
+}
+
+/// 練習の回が進んでいない間だけ `f` を行う（試し弾きの入力を開くとき。REQ-112）。
+/// 回の印の錠を持ったまま行うので、`f` の間に回は始まらない。回が閉じ終わる前なら断る（次のポーリングで開き直す）。
+pub fn while_idle<T>(state: &AppState, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    let running = lock(&state.running)?;
+    if running.is_some() {
+        return Err("練習の回を閉じている".into());
+    }
+    f()
 }
 
 /// 回が終わった印を付ける。
@@ -277,10 +287,13 @@ pub fn feed_midi_file<R: Runtime>(
     let from = from_position(start.as_ref());
     let timing = timing_of(tempo, &loaded, from)?;
     let midi = std::fs::read(&path).map_err(|e| format!("{path} を開けない: {e}"))?;
-    // 止まった位置から始める回は、その位置より前の音を捨てる（その位置から弾き始めた演奏にする）
-    let input = etudition_engine::input::FileInput::new(&midi, &loaded.expansion, &timing)
-        .map_err(|e| e.to_string())?
-        .starting_at(etudition_core::timing::position_to_ns(&timing, from));
+    // 全曲の回は何も捨てない（弱起の音も流す）。止まった位置から始める回は、後ろ側の最初の音から
+    // 対応の窓だけ前より早い音を捨てる（その位置から弾き始めた演奏にする。試験と同じ境界）
+    let mut input = etudition_engine::input::FileInput::new(&midi, &loaded.expansion, &timing)
+        .map_err(|e| e.to_string())?;
+    if let Some((tail, _)) = start.as_ref() {
+        input = input.restarting(tail, &timing, rules_of(&loaded).match_window);
+    }
     let root = state.record_root_or(|| app.path().app_data_dir().map_err(|e| e.to_string()))?;
     let stop = begin(&state)?;
     // 鳴らさない出力でクリックの時刻を作り、画面のカーソルをクリックに沿わせる（1a-5。B0 の5章）
@@ -500,6 +513,24 @@ mod tests {
         assert!(first.load(Ordering::Relaxed), "止める要求が前の回に届く");
         end(app.handle());
         assert!(begin(&state).is_ok());
+    }
+
+    #[test]
+    fn trial_waits_until_the_run_is_closed() {
+        let (app, _w) = app();
+        let state = app.state::<AppState>();
+        let _run = begin(&state).unwrap();
+        let mut ran = false;
+        assert!(
+            while_idle(&state, || {
+                ran = true;
+                Ok(())
+            })
+            .is_err()
+        );
+        assert!(!ran, "回が閉じる前は開かない");
+        end(app.handle());
+        assert!(while_idle(&state, || Ok(())).is_ok());
     }
 
     #[test]

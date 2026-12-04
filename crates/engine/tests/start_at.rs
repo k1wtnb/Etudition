@@ -124,13 +124,8 @@ struct Run {
     json: serde_json::Value,
 }
 
-/// `start` があればその位置から（MIDI は始めた位置から `keep_before` ns 前までを残す）、なければ全曲を流す。
-fn run(
-    start: Option<usize>,
-    shift: i64,
-    keep_before: i64,
-    dir: &Path,
-) -> (Run, Option<StartPoint>) {
+/// `start` があればその位置から（MIDI はアプリの流し込みと同じ境界で切る）、なければ全曲を流す。
+fn run(start: Option<usize>, shift: i64, dir: &Path) -> (Run, Option<StartPoint>) {
     let (full, meter) = loaded();
     let (expansion, point) = match start {
         Some(v) => {
@@ -146,9 +141,10 @@ fn run(
         origin_ns: t.origin_ns - 2 * span_to_ns(&t.tempo, Quarters::new(1, 1)),
         ..t
     };
-    let input = FileInput::new(&as_written_midi(&full, shift), &full, &t_file)
-        .unwrap()
-        .starting_at(position_to_ns(&t, from) - keep_before);
+    let mut input = FileInput::new(&as_written_midi(&full, shift), &full, &t_file).unwrap();
+    if point.is_some() {
+        input = input.restarting(&expansion, &t, RULES_V0.match_window);
+    }
     let setup = PracticeSetup {
         expansion,
         score_hash: score_hash(REPEAT),
@@ -186,7 +182,7 @@ fn starting_at_the_second_pass_scores_only_from_there() {
     let (full, meter) = loaded();
     let v = second_pass(&full);
     let dir = tmp("pass2");
-    let (r, p) = run(Some(v), 0, 0, &dir);
+    let (r, p) = run(Some(v), 0, &dir);
     let p = p.unwrap();
     assert_eq!(p.pass, 2);
     let first = full
@@ -260,7 +256,7 @@ fn early_input_inside_the_window_is_picked_up() {
     let v = second_pass(&full);
     let dir = tmp("early");
     // 全部の音を 1/32 拍（30 tick）早く弾き、始めた位置の 100 ms 前からの入力を残す
-    let (r, p) = run(Some(v), 30, 100_000_000, &dir);
+    let (r, p) = run(Some(v), 30, &dir);
     let first = &r.result.notes[0];
     assert_eq!(first.ref_index, p.unwrap().first_ref);
     assert_eq!(
@@ -276,7 +272,7 @@ fn early_input_inside_the_window_is_picked_up() {
 fn whole_song_record_keeps_its_form() {
     let (full, meter) = loaded();
     let dir = tmp("whole");
-    let (r, p) = run(None, 0, 0, &dir);
+    let (r, p) = run(None, 0, &dir);
     assert!(p.is_none());
     assert_eq!(r.result.notes.len(), full.sounding.len());
     assert!(

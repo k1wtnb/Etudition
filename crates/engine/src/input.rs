@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use etudition_core::expand::Expansion;
 use etudition_core::quarters::Quarters;
-use etudition_core::timing::{Timing, position_to_ns};
+use etudition_core::timing::{Timing, position_to_ns, span_to_ns};
 
 use crate::clock::EngineClock;
 
@@ -177,6 +177,23 @@ impl FileInput {
         self.msgs
             .retain(|m| !matches!(m, InputMsg::Midi(r) if r.at_ns < at_ns));
         self
+    }
+
+    /// 止まった位置から始める回の流し込み（REQ-116）：お手本の後ろ側 `tail` の最初の音の時刻から、
+    /// 対応の窓 `match_window` だけ前より早いメッセージを捨てる（始めた位置の少し前に弾いた正しい音を残す）。
+    /// アプリの開発用の流し込みと試験で、同じ境界を使う。
+    #[must_use]
+    pub fn restarting(
+        self,
+        tail: &Expansion,
+        timing: &Timing,
+        match_window: Quarters,
+    ) -> FileInput {
+        let Some(first) = tail.sounding.iter().map(|s| s.start).min() else {
+            return self;
+        };
+        let cut = position_to_ns(timing, first) - span_to_ns(&timing.tempo, match_window);
+        self.starting_at(cut)
     }
 
     /// 試験用：送るメッセージの列。

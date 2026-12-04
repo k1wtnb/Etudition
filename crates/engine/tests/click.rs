@@ -249,3 +249,30 @@ fn only_device_loss_counts_as_lost() {
     assert!(!is_output_lost(ErrorKind::DeviceChanged));
     assert!(!is_output_lost(ErrorKind::RealtimeDenied));
 }
+
+/// REQ-116：クリックの格子に乗らない位置から始める回。前カウントはちょうど始める位置で終わり、曲の間は格子のまま。
+#[test]
+fn plan_from_an_off_grid_position_ends_the_count_in_there() {
+    // 4/4、♩＝60、位置 0 は 4 秒。始める位置は八分音符 1 つ後（4.5 秒）
+    let e = one_measure(4, 4, 1, 4);
+    let p = ClickPlan::from(
+        &timing(60, 4 * S),
+        Meter {
+            beats: 4,
+            beat_type: 4,
+        },
+        &e,
+        etudition_core::quarters::Quarters::new(1, 2),
+    );
+    let at: Vec<i64> = p.clicks.iter().map(|c| c.scheduled_ns).collect();
+    let h = S / 2;
+    assert_eq!(
+        at,
+        vec![h, S + h, 2 * S + h, 3 * S + h, 5 * S, 6 * S, 7 * S]
+    );
+    let count_in: Vec<bool> = p.clicks.iter().map(|c| c.count_in).collect();
+    assert_eq!(count_in, vec![true, true, true, true, false, false, false]);
+    assert_eq!(p.clicks[0].level, 2, "前カウントの頭は強い");
+    let index: Vec<u32> = p.clicks.iter().map(|c| c.index).collect();
+    assert_eq!(index, (0..7).collect::<Vec<u32>>());
+}

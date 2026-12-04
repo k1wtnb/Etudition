@@ -11,9 +11,10 @@ let {
 }: {
   rows: { pass: number; cells: BandCell[] }[];
   measureCount: number;
-  stop?: { measureIndex: number; pass: number; frac: number } | null;
+  /** 止まった位置（`visit` は展開した小節の列の番号。決められなければ null）。 */
+  stop?: { visit: number | null; measureIndex: number; pass: number; frac: number } | null;
   /** 止まった位置から始めた回の始めた位置（それより前の升は弾いていない升として示す。REQ-116）。 */
-  from?: { measureIndex: number; pass: number } | null;
+  from?: { visit: number } | null;
 } = $props();
 
 const W = 936;
@@ -22,16 +23,15 @@ const RH = 24;
 const GAP = 6;
 const cw = $derived((W - LW) / Math.max(1, measureCount));
 const H = $derived(rows.length * (RH + GAP) - GAP + 2);
-const fit = $derived(Math.max(0, Math.floor((cw - 25 - 5) / 8.5) + 1));
+// 升に並べる印の数（狭い升でも 1 つは描く。どの小節を振り返るかが読めるように）
+const fit = $derived(Math.max(1, Math.floor((cw - 25 - 5) / 8.5) + 1));
 const n = (v: number) => Math.round(v * 100) / 100;
 
-// 弾いていない升（止まった位置より後と、始めた位置より前）
-function after(pass: number, m: number): boolean {
+// 弾いていない升（止まった位置より後と、始めた位置より前）。弾いた順（展開した小節の列）で比べる
+function after(visit: number): boolean {
   return (
-    (stop !== null &&
-      (pass > stop.pass || (pass === stop.pass && m > stop.measureIndex))) ||
-    (from !== null &&
-      (pass < from.pass || (pass === from.pass && m < from.measureIndex)))
+    (stop !== null && stop.visit !== null && visit > stop.visit) ||
+    (from !== null && visit < from.visit)
   );
 }
 </script>
@@ -42,7 +42,7 @@ function after(pass: number, m: number): boolean {
     <text class="rl" x="0" y={n(y + 16.5)}>{row.pass} 回目</text>
     {#each row.cells as c}
       {@const x = LW + c.measureIndex * cw}
-      {@const af = after(row.pass, c.measureIndex)}
+      {@const af = after(c.visit)}
       <g>
         <rect class={af ? "cell after" : "cell"} x={n(x + 1.5)} y={y} width={n(cw - 3)} height={RH} rx="6" />
         {#if cw >= 22}

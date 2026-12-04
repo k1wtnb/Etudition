@@ -160,6 +160,8 @@ export function shiftOf(
 
 /** 位置の帯の1つの升（何回目の何小節目と、そこにある誤り）。 */
 export type BandCell = {
+  /** 展開した小節の列の番号（弾いた順。始めた位置・止まった位置との前後はこれで比べる）。 */
+  visit: number;
   measureIndex: number;
   pass: number;
   kinds: ReviewKind[];
@@ -171,9 +173,14 @@ export function bandRows(
   items: ReviewItem[],
 ): { pass: number; cells: BandCell[] }[] {
   const rows = new Map<number, BandCell[]>();
-  for (const m of measures) {
+  for (const [visit, m] of measures.entries()) {
     const cells = rows.get(m.pass) ?? [];
-    cells.push({ measureIndex: m.measure_index, pass: m.pass, kinds: [] });
+    cells.push({
+      visit,
+      measureIndex: m.measure_index,
+      pass: m.pass,
+      kinds: [],
+    });
     rows.set(m.pass, cells);
   }
   for (const it of items) {
@@ -206,7 +213,7 @@ export function stopPlace(
 
 /**
  * 止まった位置の小節の、展開した小節の列の番号（「ここから始める」で渡す。REQ-116）。
- * 最初の小節（0）のときと、決められないときは null（全曲の「もう一度」と同じになるため）。
+ * 決められないときは null。最初の小節（0）も始めた位置として渡す（弱起では楽譜の位置 0 と小節の頭が違う）。
  */
 export function stopVisit(
   score: ScoreView,
@@ -217,7 +224,7 @@ export function stopVisit(
   const v = score.measures.findIndex(
     (m) => m.measure_index === p.measureIndex && m.pass === p.pass,
   );
-  return v > 0 ? v : null;
+  return v >= 0 ? v : null;
 }
 
 /** 楽譜の譜表の数。 */
