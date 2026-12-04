@@ -170,6 +170,19 @@ export class Sheet {
     const step = cursorStepAt(this.entries, q);
     if (step < 0 || step === this.at) return;
     this.at = moveCursor(this.osmd, this.at, step);
+    this.keepCursorInView();
+  }
+
+  /** カーソルが楽譜の枠の左右の端（幅の 1 割）に寄ったら、枠の左から 3 割の所へ横に送る。 */
+  private keepCursorInView(): void {
+    const el = this.osmd.cursor?.cursorElement;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const box = this.container.getBoundingClientRect();
+    if (box.width === 0) return;
+    const edge = box.width * 0.1;
+    if (r.left < box.left + edge || r.right > box.right - edge)
+      this.container.scrollLeft += r.left - box.left - box.width * 0.3;
   }
 
   /** お手本の ref_index の音が見えるよう、楽譜を横に送る。 */

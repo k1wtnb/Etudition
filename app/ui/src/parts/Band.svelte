@@ -7,10 +7,13 @@ let {
   rows,
   measureCount,
   stop = null,
+  from = null,
 }: {
   rows: { pass: number; cells: BandCell[] }[];
   measureCount: number;
   stop?: { measureIndex: number; pass: number; frac: number } | null;
+  /** 止まった位置から始めた回の始めた位置（それより前の升は弾いていない升として示す。REQ-116）。 */
+  from?: { measureIndex: number; pass: number } | null;
 } = $props();
 
 const W = 936;
@@ -22,10 +25,13 @@ const H = $derived(rows.length * (RH + GAP) - GAP + 2);
 const fit = $derived(Math.max(0, Math.floor((cw - 25 - 5) / 8.5) + 1));
 const n = (v: number) => Math.round(v * 100) / 100;
 
+// 弾いていない升（止まった位置より後と、始めた位置より前）
 function after(pass: number, m: number): boolean {
   return (
-    stop !== null &&
-    (pass > stop.pass || (pass === stop.pass && m > stop.measureIndex))
+    (stop !== null &&
+      (pass > stop.pass || (pass === stop.pass && m > stop.measureIndex))) ||
+    (from !== null &&
+      (pass < from.pass || (pass === from.pass && m < from.measureIndex)))
   );
 }
 </script>

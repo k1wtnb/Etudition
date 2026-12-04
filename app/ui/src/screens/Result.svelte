@@ -83,7 +83,7 @@ const failed = $derived(
             <span>{WORD.extra}</span><span class="n">{n.extra}</span>
             <button type="button" class="btn s sm" disabled={session.items.length === 0} onclick={() => session.toReview(0)}>{T.review}<kbd>→</kbd></button>
           </div>
-          {#if session.score}<Band {rows} measureCount={session.score.measure_count} {stop} />{/if}
+          {#if session.score}<Band {rows} measureCount={session.score.measure_count} {stop} from={session.runStart} />{/if}
           <Paper />
         </div>
       </div>
