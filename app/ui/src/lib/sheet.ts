@@ -21,6 +21,8 @@ import {
 
 /** 突き合わせの数（画面に出して、対応が取れたかを見る）。 */
 export type SheetSummary = {
+  /** 楽譜に書かれた曲の名前（なければ空）。 */
+  title: string;
   written: number;
   writtenMatched: number;
   refs: number;
@@ -56,6 +58,12 @@ export class Sheet {
       autoResize: false,
       drawTitle: false,
       drawPartNames: false,
+      // 練習の画面には要らない文字を描かない（紙を低くする。テンポは画面が示す）
+      drawFingerings: false,
+      drawMetronomeMarks: false,
+      drawComposer: false,
+      drawSubtitle: false,
+      drawLyricist: false,
       renderSingleHorizontalStaffline: true,
     });
     // ボードの紙の高さに合わせて小さめに描く（2 段の大譜表が、準備の画面の紙に収まる）
@@ -139,6 +147,7 @@ export class Sheet {
     this.at = -1;
     this.showCursorAt(Number.NEGATIVE_INFINITY);
     return {
+      title: this.osmd.Sheet.TitleString?.trim() ?? "",
       written: score.written.length,
       writtenMatched: match.byCoreId.size,
       refs: score.notes.length,

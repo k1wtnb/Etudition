@@ -165,6 +165,8 @@ class Session {
       this.scorePath = p;
       this.title = titleOf(p);
       this.summary = await this.sheet.load(score);
+      // 曲の名前は楽譜に書かれた名前、なければファイルの名前
+      if (this.summary.title) this.title = this.summary.title;
       this.beat = score.beat;
       // 楽譜に書かれたテンポ、なければ ♩＝60 を、拍の音符の数に直す（Q-29、B06）
       this.bpm = initialBpm(score.marked_tempo, score.beat);

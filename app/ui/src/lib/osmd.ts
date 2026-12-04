@@ -296,6 +296,11 @@ export function drawMark(
     "font-size": 11,
   });
   text.textContent = label;
+  // 文字のない印（正確、振り返りで選んだ音の囲み）は形だけを描く
+  if (label === "") {
+    layer.append(...shapes);
+    return shapes;
+  }
   layer.append(...shapes, text);
   const tb = text.getBBox();
   // 自分の音符の箱とは重ならない位置から始めるので、他と重なる分だけ上げる

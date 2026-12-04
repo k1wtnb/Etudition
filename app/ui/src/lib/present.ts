@@ -40,7 +40,7 @@ export function categoryColor(cat: MarkCategory): string {
 }
 
 const STYLES: Record<MarkKind, MarkStyle> = {
-  ok: { shape: "circle", cat: "ok", label: "○" },
+  ok: { shape: "circle", cat: "ok", label: "" },
   early: { shape: "tri-left", cat: "timing", label: "早" },
   late: { shape: "tri-right", cat: "timing", label: "遅" },
   wrong: { shape: "cross", cat: "pitch", label: "×" },

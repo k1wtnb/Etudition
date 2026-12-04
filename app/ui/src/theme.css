@@ -1569,3 +1569,57 @@ table.unsup code {
   font: 500 12px var(--ui);
   text-anchor: middle;
 }
+
+/* ---------- 窓に収める（ボードは 1000×700 の絵。アプリは窓の大きさに合わせ、楽譜の紙だけを伸び縮みさせる） ---------- */
+html,
+body {
+  overflow: hidden;
+}
+.content {
+  overflow: hidden;
+}
+.prep {
+  overflow-y: auto;
+  padding-bottom: 24px;
+}
+.prac .paper,
+.mist .paper,
+.sc-card .paper {
+  flex: 1 1 auto;
+  min-height: 120px;
+  overflow-y: auto;
+}
+.res .body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.res .mist {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.res.stall .body {
+  margin: 0;
+}
+.prac .paper {
+  margin-bottom: 12px;
+}
+.rv-main {
+  min-height: 0;
+}
+.sc-card {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.det {
+  flex: none;
+}
+.side .row {
+  width: 100%;
+  text-align: left;
+}
