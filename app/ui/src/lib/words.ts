@@ -42,6 +42,7 @@ export const T = {
   dropHint: "ファイルをここにドロップしても開けます。",
   recent: "最近の曲",
   last: "前回",
+  notFound: "見つかりません",
   cannotOpen: "この楽譜は開けません",
   close: "閉じる",
   openOther: "別の楽譜を開く",

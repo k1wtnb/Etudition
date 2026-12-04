@@ -1631,3 +1631,8 @@ body {
 .rb:disabled {
   opacity: 0.45;
 }
+
+/* ファイルをドロップしようとしている間（C3） */
+.app.dropping {
+  box-shadow: inset 0 0 0 3px var(--ac);
+}

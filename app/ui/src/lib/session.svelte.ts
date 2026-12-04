@@ -1,21 +1,28 @@
 // 練習の流れ（画面の切り替え、楽譜、回の通知）を持つ。画面の部品はこれを読んで描き、操作を呼ぶ。
 // 回の通知（Channel）は画面を移っても届くので、受け手は画面の部品ではなくここに置く。
 // カーソルと印は Sheet が SVG を直接書き換える（Svelte の状態を通さない）。時刻は表示だけに使う（CLAUDE.md の7章）。
+
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import type { LoadErrorView } from "./bindings/LoadErrorView";
 import type { RunResultView } from "./bindings/RunResultView";
 import {
   feedMidiFile,
   type LiveEvent,
   loadScore,
+  type RecentView,
+  recentScores,
+  rememberScore,
   type ScoreView,
   startPractice,
   stopPractice,
   type TempoView,
   type UiTime,
 } from "./commands";
+import { droppedScore, launchPath, SCORE_EXTENSIONS } from "./library";
 import { type Outcome, outcomeOf } from "./outcome";
 import {
   anchorOf,
+  beatSymbol,
   initialBpm,
   type MarkKind,
   markKind,
@@ -56,6 +63,8 @@ class Session {
   title = $state("");
   score: ScoreView | null = $state(null);
   summary: SheetSummary | null = $state(null);
+  /** 最近の曲（新しい順。C4）。 */
+  library: RecentView[] = $state([]);
   /** 開けなかった楽譜（ボードの 04）。 */
   loadError: { file: string; error: LoadErrorView } | null = $state(null);
   /** 音楽の拍（四分音符の数）。テンポはこの音符で示して入れる（Q-29）。 */
@@ -154,9 +163,42 @@ class Session {
     return this.score !== null && !this.busy;
   }
 
-  /** 楽譜を開く（Ctrl+O）。ファイルの選択の窓は T7 で足す。 */
-  openScore() {
-    this.toOpen();
+  /** 楽譜を開く（Ctrl+O。C3）：ファイルの選択の窓で選んだ楽譜を読む。取りやめたら何もしない。 */
+  async openScore(): Promise<void> {
+    if (!this.canOpen) return;
+    const picked = await openDialog({
+      multiple: false,
+      directory: false,
+      filters: [{ name: "MusicXML", extensions: SCORE_EXTENSIONS }],
+    });
+    if (typeof picked === "string") await this.load(picked);
+  }
+
+  /** 楽譜を開けるか（練習の回の間は開かない）。 */
+  get canOpen(): boolean {
+    return !this.busy && this.screen !== "practice";
+  }
+
+  /** ドロップされたファイル（C3）。楽譜のファイルがあれば、最初の 1 つを読む。 */
+  async drop(paths: string[]): Promise<void> {
+    const p = droppedScore(paths);
+    if (p !== null && this.canOpen) await this.load(p);
+  }
+
+  /** 最近の曲を読み直す（読めなければ空のまま。起動を止めない）。 */
+  async refreshLibrary(): Promise<void> {
+    try {
+      this.library = await recentScores();
+    } catch {
+      this.library = [];
+    }
+  }
+
+  /** 起動したとき：前回の曲が今もあれば開き、なければ曲の選択の画面のまま（C4）。開けなければ、開けない理由を示す。 */
+  async launch(): Promise<void> {
+    await this.refreshLibrary();
+    const p = launchPath(this.library);
+    if (p !== null) await this.load(p);
   }
 
   /** 前カウントの拍の数（1 小節）。 */
@@ -184,6 +226,7 @@ class Session {
         ? initialBpm(score.marked_tempo, score.beat)
         : null;
       this.screen = "prep";
+      this.remember(p, score);
       return true;
     } catch (e) {
       this.loadError = {
@@ -195,6 +238,23 @@ class Session {
       };
       return false;
     }
+  }
+
+  /** 読み込みに成功した楽譜を最近の曲に記録する。記録できなくても練習は続ける。 */
+  private remember(path: string, score: ScoreView) {
+    rememberScore({
+      path,
+      title: this.title,
+      time_signature: this.summary?.timeSignature ?? "",
+      measures: score.measure_count,
+      tempo:
+        this.markedBpm === null
+          ? null
+          : `${beatSymbol(score.beat)} = ${this.markedBpm}`,
+      opened_at: 0,
+    })
+      .then(() => this.refreshLibrary())
+      .catch((e) => console.warn("最近の曲を記録できませんでした", e));
   }
 
   setTempo(bpm: number) {
@@ -365,6 +425,7 @@ class Session {
 
   /** 曲の選択へ戻る。 */
   toOpen() {
+    void this.refreshLibrary();
     this.outcome = null;
     this.notice = null;
     this.sheet.clearMarks();

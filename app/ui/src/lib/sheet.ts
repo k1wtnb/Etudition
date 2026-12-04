@@ -23,6 +23,8 @@ import {
 export type SheetSummary = {
   /** 楽譜に書かれた曲の名前（なければ空）。 */
   title: string;
+  /** 最初の小節の拍子（例：`4/4`。読めなければ空）。 */
+  timeSignature: string;
   written: number;
   writtenMatched: number;
   refs: number;
@@ -148,12 +150,18 @@ export class Sheet {
     this.showCursorAt(Number.NEGATIVE_INFINITY);
     return {
       title: this.osmd.Sheet.TitleString?.trim() ?? "",
+      timeSignature: this.timeSignature(),
       written: score.written.length,
       writtenMatched: match.byCoreId.size,
       refs: score.notes.length,
       refsResolved: check.resolved,
       unresolved: check.unresolved,
     };
+  }
+
+  private timeSignature(): string {
+    const ts = this.osmd.Sheet.SourceMeasures[0]?.ActiveTimeSignature;
+    return ts ? `${ts.Numerator}/${ts.Denominator}` : "";
   }
 
   /** 楽譜の位置 q（四分音符の数）にカーソルを置く。 */
