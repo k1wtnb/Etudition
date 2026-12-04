@@ -2,7 +2,7 @@
 // 結果の画面（ボードの 09〜11・13・14）：合否と項目ごとの合否（C7）、誤りの数と位置の帯（C11）、テンポ ±（C12）。
 import { bandRows, counts, stopPlace } from "../lib/review";
 import { session } from "../lib/session.svelte";
-import { failSentence, stalledSentence, T, WORD } from "../lib/words";
+import { failSentence, stalledSentence, startedSentence, T, WORD } from "../lib/words";
 import Band from "../parts/Band.svelte";
 import Icon from "../parts/Icon.svelte";
 import Paper from "../parts/Paper.svelte";
@@ -62,6 +62,7 @@ const failed = $derived(
             <span class="vi neu"><Icon name="halt" cls="i28" /></span><span class="vw">{T.stalled}</span>
             {#if stop}<span class="vs">{stalledSentence(stop.measureIndex, stop.pass)}</span>{/if}
           {/if}
+          {#if session.runStart}<span class="vs">{startedSentence(session.runStart.measureIndex, session.runStart.pass)}</span>{/if}
         </div>
         {#if o.kind === "scored"}
           <div class="scores">
@@ -95,6 +96,9 @@ const failed = $derived(
           <button type="button" class="rb" aria-label="テンポを上げる" onclick={() => session.setTempo(session.bpm + 1)}><Icon name="plus" cls="i14" /></button>
           <kbd>↓</kbd><kbd>↑</kbd>
         </div>
+        {#if session.startHereVisit !== null}
+          <button type="button" class="btn s" onclick={() => session.startHere()}>{T.startHere}</button>
+        {/if}
         <span class="push"><button type="button" class="btn s" onclick={() => session.toOpen()}>{T.otherSong}</button></span>
       </div>
     </div>

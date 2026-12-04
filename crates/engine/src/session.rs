@@ -8,9 +8,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use etudition_core::expand::Expansion;
+use etudition_core::expand::{Expansion, StartPoint};
 use etudition_core::meter::Meter;
 use etudition_core::perf::{PerfEvent, PerfKind};
+use etudition_core::quarters::Quarters;
 use etudition_core::rules::Rules;
 use etudition_core::scoring::{
     NoteMark, RunEnd, RunInput, RunResult, decide_end, marks_closed_between, score_run,
@@ -20,7 +21,9 @@ use etudition_core::timing::{Timing, position_to_ns, span_to_ns};
 use crate::click::{AudioMsg, AudioOut, ClickPlan, ClickStamp};
 use crate::clock::EngineClock;
 use crate::input::{InputMsg, InputSink, MidiInput, RawMidi, StartError};
-use crate::record::{ClickRecord, EventRecord, RecordStatus, RunRecord, TempoRecord, write_run};
+use crate::record::{
+    ClickRecord, EventRecord, RecordStatus, RunRecord, StartRecord, TempoRecord, write_run,
+};
 
 /// 期限を待つ間に起きる間隔（`engine` の定数で、採点の規則ではない）。
 pub const ENGINE_TICK: Duration = Duration::from_millis(10);
@@ -47,6 +50,10 @@ pub struct PracticeSetup {
     pub record_dir: PathBuf,
     /// 採点規則（版と値。v1 は楽譜の拍から作る）。
     pub rules: Rules,
+    /// 止まった位置から始める回の始めた位置（REQ-116）。`None` は全曲の回。
+    /// `Some` のとき、`expansion` は [`Expansion::from_visit`] で作った後ろ側で、`timing` は前カウントの終わりがその位置に
+    /// 当たるもの。画面と結果に渡す `ref_index` は、元のお手本の番号に直す（`first_ref` を足す）。
+    pub start: Option<StartPoint>,
 }
 
 /// 回の進め方。
@@ -171,7 +178,12 @@ pub fn open_session(
             overflow: Arc::clone(&overflow),
         },
     )?;
-    let plan = ClickPlan::new(&setup.timing, setup.meter, &setup.expansion);
+    let plan = ClickPlan::from(
+        &setup.timing,
+        setup.meter,
+        &setup.expansion,
+        setup.start.map_or(Quarters::ZERO, |p| p.position),
+    );
     let (audio_tx, audio_rx) = rtrb::RingBuffer::new(AUDIO_QUEUE_CAPACITY);
     if let Some(a) = audio.as_mut()
         && let Err(e) = a.start(clock, &plan, audio_tx)
@@ -212,6 +224,30 @@ fn to_perf(raw: &[RawMidi], correction_ns: i64) -> Vec<PerfEvent> {
 }
 
 impl OpenSession {
+    /// 元のお手本で、渡しているお手本の最初の音の番号（全曲の回は 0）。
+    fn first_ref(&self) -> usize {
+        self.setup.start.map_or(0, |p| p.first_ref)
+    }
+
+    /// 印の `ref_index` を元のお手本の番号に直す。
+    fn global_marks(&self, mut marks: Vec<NoteMark>) -> Vec<NoteMark> {
+        let k = self.first_ref();
+        for m in &mut marks {
+            m.ref_index += k;
+        }
+        marks
+    }
+
+    /// 結果の `ref_index` と `stopped_at` を元のお手本の番号に直す。
+    fn global_result(&self, mut r: RunResult) -> RunResult {
+        let k = self.first_ref();
+        for n in &mut r.notes {
+            n.ref_index += k;
+        }
+        r.stopped_at = r.stopped_at.map(|i| i + k);
+        r
+    }
+
     fn input<'a>(&'a self, perf: &'a [PerfEvent]) -> RunInput<'a> {
         RunInput {
             reference: &self.setup.expansion.sounding,
@@ -362,7 +398,7 @@ impl OpenSession {
         for c in closes {
             let marks = marks_closed_between(&self.input(&perf), prev, c);
             if !marks.is_empty() {
-                timeline.push((c, 2, EngineEvent::Marks(marks)));
+                timeline.push((c, 2, EngineEvent::Marks(self.global_marks(marks))));
             }
             prev = c;
         }
@@ -413,7 +449,7 @@ impl OpenSession {
             if until > marked_until {
                 let marks = marks_closed_between(&self.input(&perf), marked_until, until);
                 if !marks.is_empty() {
-                    notify(EngineEvent::Marks(marks));
+                    notify(EngineEvent::Marks(self.global_marks(marks)));
                 }
                 marked_until = until;
             }
@@ -494,7 +530,15 @@ impl OpenSession {
                 num: self.setup.timing.tempo.num(),
                 den: self.setup.timing.tempo.den(),
             },
-            count_in_end_ns: self.setup.timing.origin_ns,
+            // 前カウントの終わり：全曲の回は位置 0、始めた位置のある回はその位置
+            count_in_end_ns: position_to_ns(
+                &self.setup.timing,
+                self.setup.start.map_or(Quarters::ZERO, |p| p.position),
+            ),
+            start: self.setup.start.map(|p| StartRecord {
+                measure_index: p.measure_index,
+                pass: p.pass,
+            }),
             correction_ns: c,
             events: raw
                 .iter()
@@ -527,7 +571,7 @@ impl OpenSession {
     /// 終わった回を採点し、仕様書 10-1 の表に従って記録する。
     fn finish(&self, end: RunEnd, raw: &[RawMidi], notify: &dyn Fn(EngineEvent)) -> SessionOutcome {
         let perf = to_perf(raw, self.setup.correction_ns);
-        let result = score_run(&self.input(&perf), end);
+        let result = self.global_result(score_run(&self.input(&perf), end));
         // 止まった回も2つの記録を書く（Q-51。人間の回答 2026-11-26）。止まった回の結果は点数と合否を持たない
         let kept: Vec<PerfEvent> = perf.into_iter().filter(|e| e.t_ns <= end.at_ns).collect();
         // あふれの数は手順5で読んだもの（0）を使う。ここで読み直さない（Astra の監査）

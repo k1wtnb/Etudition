@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use etudition_core::expand::{Expansion, check_playable, expand};
+use etudition_core::expand::{Expansion, StartPoint, check_playable, expand};
 use etudition_core::meter::Meter;
+use etudition_core::quarters::Quarters;
 use etudition_core::rules::{Rules, rules_v1};
 use etudition_core::score::read_score;
 use etudition_core::timing::{Tempo, Timing, span_to_ns};
@@ -96,24 +97,52 @@ pub fn rules_of(loaded: &Loaded) -> Rules {
 }
 
 /// 練習のテンポと前カウント（1小節）から、楽譜の位置 0 の時刻を決める（原点は前カウントの最初のクリック）。
-pub fn timing_of(tempo: TempoView, loaded: &Loaded) -> Result<Timing, String> {
+/// `from` は前カウントの終わりに当たる位置（全曲の回は 0。止まった位置から始める回はその小節の頭。REQ-116）。
+pub fn timing_of(tempo: TempoView, loaded: &Loaded, from: Quarters) -> Result<Timing, String> {
     let tempo = Tempo::new(tempo.num, tempo.den).ok_or("テンポが正でない")?;
     Ok(Timing {
         tempo,
-        origin_ns: span_to_ns(&tempo, loaded.meter.measure()),
+        origin_ns: span_to_ns(&tempo, loaded.meter.measure()) - span_to_ns(&tempo, from),
     })
+}
+
+/// 止まった位置から始める回のお手本と始めた位置（REQ-116）。`from_visit` は展開した小節の列の番号。
+/// 指定がない・最初の小節のときは全曲の回。範囲の外、その位置から後に音がないときは誤り。
+pub fn start_of(
+    loaded: &Loaded,
+    from_visit: Option<u32>,
+) -> Result<Option<(Expansion, StartPoint)>, String> {
+    match from_visit.map(|v| usize::try_from(v).unwrap_or(usize::MAX)) {
+        None | Some(0) => Ok(None),
+        Some(v) => loaded
+            .expansion
+            .from_visit(v)
+            .map(Some)
+            .ok_or_else(|| "その位置から始められない（小節がない、または音がない）".into()),
+    }
+}
+
+/// 始めた位置（全曲の回は 0）。
+fn from_position(start: Option<&(Expansion, StartPoint)>) -> Quarters {
+    start.map_or(Quarters::ZERO, |(_, p)| p.position)
 }
 
 /// 機器を開く（コマンドのスレッドで呼ぶ）。
 pub fn open(
     loaded: &Loaded,
     timing: Timing,
+    start: Option<(Expansion, StartPoint)>,
     input: Box<dyn MidiInput + Send>,
     audio: Option<Box<dyn AudioOut + Send>>,
     record_dir: PathBuf,
 ) -> Result<OpenSession, StartError> {
+    let (expansion, start) = match start {
+        Some((e, p)) => (e, Some(p)),
+        None => (loaded.expansion.clone(), None),
+    };
     let setup = PracticeSetup {
-        expansion: loaded.expansion.clone(),
+        expansion,
+        start,
         score_hash: score_hash(&loaded.bytes),
         timing,
         meter: loaded.meter,
@@ -181,22 +210,32 @@ pub fn load_score(
 
 /// 練習を始める（1a-8）：MIDI 機器（midir）と音声の出力（cpal のクリック）を開き、時計で進める（`RunMode::Live`）。
 /// 機器がなければ始めず、理由を返す（REQ-103、REQ-107、10-1 の最後の行。ファイルは作らない）。
+/// `from_visit` は止まった位置から始める回の、展開した小節の列の番号（REQ-116。B0 の5章の引数に足した）。
 #[tauri::command]
 pub fn start_practice<R: Runtime>(
     tempo: TempoView,
+    from_visit: Option<u32>,
     events: Channel<LiveEvent>,
     app: AppHandle<R>,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), String> {
     let loaded = lock(&state.loaded)?.clone().ok_or("先に楽譜を読む")?;
-    let timing = timing_of(tempo, &loaded)?;
+    let start = start_of(&loaded, from_visit)?;
+    let timing = timing_of(tempo, &loaded, from_position(start.as_ref()))?;
     let root = state.record_root_or(|| app.path().app_data_dir().map_err(|e| e.to_string()))?;
     let stop = begin(&state)?;
     // 試し弾きが同じ機器を開いていれば閉じる（WinMM は同じ機器を同時に 2 つ開けない）
     state.trial.stop();
     let input = Box::new(etudition_engine::input::MidirInput::new());
     let audio = Box::new(etudition_engine::click::CpalOut::new(1.0));
-    let open = match open(&loaded, timing, input, Some(audio), record_dir(&root)) {
+    let open = match open(
+        &loaded,
+        timing,
+        start,
+        input,
+        Some(audio),
+        record_dir(&root),
+    ) {
         Ok(o) => o,
         Err(e) => {
             end(&app);
@@ -228,15 +267,20 @@ pub fn stop_practice(state: tauri::State<'_, AppState>) -> Result<(), String> {
 pub fn feed_midi_file<R: Runtime>(
     path: String,
     tempo: TempoView,
+    from_visit: Option<u32>,
     events: Channel<LiveEvent>,
     app: AppHandle<R>,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), String> {
     let loaded = lock(&state.loaded)?.clone().ok_or("先に楽譜を読む")?;
-    let timing = timing_of(tempo, &loaded)?;
+    let start = start_of(&loaded, from_visit)?;
+    let from = from_position(start.as_ref());
+    let timing = timing_of(tempo, &loaded, from)?;
     let midi = std::fs::read(&path).map_err(|e| format!("{path} を開けない: {e}"))?;
+    // 止まった位置から始める回は、その位置より前の音を捨てる（その位置から弾き始めた演奏にする）
     let input = etudition_engine::input::FileInput::new(&midi, &loaded.expansion, &timing)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())?
+        .starting_at(etudition_core::timing::position_to_ns(&timing, from));
     let root = state.record_root_or(|| app.path().app_data_dir().map_err(|e| e.to_string()))?;
     let stop = begin(&state)?;
     // 鳴らさない出力でクリックの時刻を作り、画面のカーソルをクリックに沿わせる（1a-5。B0 の5章）
@@ -244,6 +288,7 @@ pub fn feed_midi_file<R: Runtime>(
     let open = match open(
         &loaded,
         timing,
+        start,
         Box::new(input),
         Some(audio),
         record_dir(&root),
@@ -353,13 +398,13 @@ mod tests {
             .unwrap();
         let channel = || Channel::<LiveEvent>::new(|_| Ok(()));
         let tempo = TempoView { num: 60, den: 1 };
-        let err = start_practice(tempo, channel(), app.handle().clone(), app.state())
+        let err = start_practice(tempo, None, channel(), app.handle().clone(), app.state())
             .expect_err("楽譜がないので始めない");
         assert!(err.contains("先に楽譜を読む"), "{err}");
         let score = base.join("t1.musicxml");
         std::fs::write(&score, T1).unwrap();
         load_score(score.display().to_string(), app.state()).unwrap();
-        let err = start_practice(tempo, channel(), app.handle().clone(), app.state())
+        let err = start_practice(tempo, None, channel(), app.handle().clone(), app.state())
             .expect_err("MIDI 機器がないので始めない");
         assert!(err.contains("MIDI 機器がない"), "{err}");
         assert!(app.state::<AppState>().running.lock().unwrap().is_none());
@@ -399,7 +444,10 @@ mod tests {
             (t1.meter.clicks(), t1.meter.click_unit()),
             (4, Quarters::new(1, 1))
         );
-        assert_eq!(timing_of(at60, &t1).unwrap().origin_ns, 4_000_000_000);
+        assert_eq!(
+            timing_of(at60, &t1, Quarters::ZERO).unwrap().origin_ns,
+            4_000_000_000
+        );
         // 弱起の小節は数えない（07 は 4/4）
         assert_eq!(load(PICKUP.to_vec()).unwrap().0.meter.clicks(), 4);
         let xml = |beats: u32, beat_type: u32, duration: u32| {
@@ -422,7 +470,7 @@ mod tests {
             let (l, _) = load(xml(beats, beat_type, duration).into_bytes()).unwrap();
             assert_eq!(l.meter.clicks(), clicks, "{beats}/{beat_type}");
             assert_eq!(
-                timing_of(at60, &l).unwrap().origin_ns,
+                timing_of(at60, &l, Quarters::ZERO).unwrap().origin_ns,
                 origin,
                 "{beats}/{beat_type}"
             );
@@ -494,6 +542,7 @@ mod tests {
         feed_midi_file(
             mid.display().to_string(),
             tempo,
+            None,
             channel,
             app.handle().clone(),
             app.state(),
@@ -585,6 +634,7 @@ mod tests {
         feed_midi_file(
             mid.display().to_string(),
             TempoView { num: 600, den: 1 },
+            None,
             channel,
             app.handle().clone(),
             app.state(),

@@ -38,7 +38,7 @@ import {
   selectStyle,
 } from "./present";
 import { READY_SECONDS, ReadyTimer } from "./ready";
-import { type ReviewItem, readoutAt, reviewItems } from "./review";
+import { type ReviewItem, readoutAt, reviewItems, stopVisit } from "./review";
 import { Sheet, type SheetSummary } from "./sheet";
 import { CAT } from "./words";
 
@@ -110,6 +110,13 @@ class Session {
   selected = $state(0);
   /** 振り返りで楽譜に出している回。 */
   shownPass = $state(1);
+  /** 止まった位置から始めた回の始めた位置（REQ-116）。全曲の回は null。 */
+  runStart: {
+    visit: number;
+    measureIndex: number;
+    pass: number;
+    q: number;
+  } | null = $state(null);
   /** 回のテンポ（四分音符／分）。 */
   runTempo: TempoView | null = $state(null);
 
@@ -326,7 +333,11 @@ class Session {
     const now: UiTime = {
       ns: (performance.now() - this.clock.startedAt) * 1e6,
     };
-    const at = quartersAt(now, this.clock.origin, this.clock.tempo);
+    // 止まった位置から始めた回は、前カウントの間もカーソルを始めた位置より前へ戻さない
+    const at = Math.max(
+      quartersAt(now, this.clock.origin, this.clock.tempo),
+      this.runStart?.q ?? Number.NEGATIVE_INFINITY,
+    );
     this.sheet.showCursorAt(at);
     if (this.phase === "play" && this.score) {
       const r = readoutAt(this.score.measures, at, this.beatQ, this.endQ);
@@ -414,8 +425,17 @@ class Session {
   }
 
   /** 練習を始める（構える間を数えてから、前カウントへ。C6）。数えている間の重ね押しは何もしない。 */
-  start(feedPath: string | null = null) {
+  start(feedPath: string | null = null, fromVisit: number | null = null) {
     if (!this.score || this.busy) return;
+    const m = fromVisit === null ? undefined : this.score.measures[fromVisit];
+    this.runStart = m
+      ? {
+          visit: fromVisit as number,
+          measureIndex: m.measure_index,
+          pass: m.pass,
+          q: m.start_quarters.num / m.start_quarters.den,
+        }
+      : null;
     // 機器が足りなければ始めない（流し込みは機器を使わない）
     if (
       feedPath === null &&
@@ -433,7 +453,7 @@ class Session {
     this.recent = [];
     this.live = null;
     this.sheet.clearMarks();
-    this.sheet.showCursorAt(Number.NEGATIVE_INFINITY);
+    this.sheet.showCursorAt(this.runStart?.q ?? Number.NEGATIVE_INFINITY);
     this.countIn = {
       beat: 0,
       beats: this.countInBeats,
@@ -451,15 +471,29 @@ class Session {
     this.phase = "countin";
     const tempo = quarterTempo(this.bpm, this.beat);
     try {
+      const from = this.runStart?.visit ?? null;
       if (this.feedPath !== null)
-        await feedMidiFile(this.feedPath.trim(), tempo, this.onEvent);
-      else await startPractice(tempo, this.onEvent);
+        await feedMidiFile(this.feedPath.trim(), tempo, this.onEvent, from);
+      else await startPractice(tempo, this.onEvent, from);
     } catch (e) {
       this.running = false;
       this.busy = false;
       this.screen = "prep";
       this.notice = { kind: "cannot", message: String(e) };
     }
+  }
+
+  /** 止まった画面の「ここから始める」で渡す小節の番号（REQ-116）。押せなければ null。 */
+  get startHereVisit(): number | null {
+    const o = this.outcome;
+    if (o?.kind !== "stopped" || !this.score || this.busy) return null;
+    return stopVisit(this.score, o.stoppedAt);
+  }
+
+  /** 止まった位置から始める（新しい 1 回として採点し記録する。Q-54）。流し込みの回からは同じ MIDI ファイルを流す（開発用）。 */
+  startHere() {
+    const v = this.startHereVisit;
+    if (v !== null) this.start(this.feedPath, v);
   }
 
   /** 止める（構える間なら始めない。演奏中なら回を閉じて記録しない。仕様書 10-1）。 */

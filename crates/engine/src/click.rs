@@ -50,8 +50,20 @@ fn is_multiple(p: Quarters, unit: Quarters) -> bool {
 impl ClickPlan {
     /// 前カウント（位置 −1小節 から）と、曲の間（最後の音の終わりの前まで）のクリック。
     pub fn new(timing: &Timing, meter: Meter, expansion: &Expansion) -> ClickPlan {
+        ClickPlan::from(timing, meter, expansion, Quarters::ZERO)
+    }
+
+    /// 位置 `from` から始める回（REQ-116）：前カウントは `from` の前の 1 小節、その後は曲の間。
+    /// `from` はクリックの単位の倍数（小節の頭）とする。`index` は前カウントの最初のクリックを 0 として数える。
+    pub fn from(timing: &Timing, meter: Meter, expansion: &Expansion, from: Quarters) -> ClickPlan {
         let unit = meter.click_unit();
         let n = i64::from(meter.clicks());
+        // `from` が単位の何個目か（小節の頭は単位の倍数。端数は切り捨て）
+        let k0 = i64::try_from(
+            (i128::from(from.num()) * i128::from(unit.den()))
+                .div_euclid(i128::from(from.den()) * i128::from(unit.num())),
+        )
+        .unwrap_or(0);
         let measure = meter.measure();
         let beat = meter.beat();
         let end = expansion
@@ -61,10 +73,10 @@ impl ClickPlan {
             .max()
             .unwrap_or(Quarters::ZERO);
         let mut clicks = Vec::new();
-        let mut k = -n;
+        let mut k = k0 - n;
         loop {
             let p = Quarters::new(unit.num() * k, unit.den());
-            if k >= 0 && p >= end {
+            if k >= k0 && p >= end {
                 break;
             }
             let level = if is_multiple(p, measure) {
@@ -75,9 +87,9 @@ impl ClickPlan {
                 0
             };
             clicks.push(PlannedClick {
-                index: u32::try_from(k + n).unwrap_or(u32::MAX),
+                index: u32::try_from(k - k0 + n).unwrap_or(u32::MAX),
                 scheduled_ns: position_to_ns(timing, p),
-                count_in: k < 0,
+                count_in: k < k0,
                 level,
             });
             k += 1;

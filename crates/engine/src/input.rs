@@ -170,6 +170,15 @@ impl FileInput {
         })
     }
 
+    /// 止まった位置から始める回の流し込み（REQ-116）：時刻 `at_ns`（始めた位置）より前のメッセージを捨てる。
+    /// 全曲の MIDI ファイルから、その位置から弾き始めた演奏を作る（開発用）。
+    #[must_use]
+    pub fn starting_at(mut self, at_ns: i64) -> FileInput {
+        self.msgs
+            .retain(|m| !matches!(m, InputMsg::Midi(r) if r.at_ns < at_ns));
+        self
+    }
+
     /// 試験用：送るメッセージの列。
     pub fn messages(&self) -> &[InputMsg] {
         &self.msgs

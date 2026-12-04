@@ -165,6 +165,7 @@ fn run(name: &str, errors: &[ErrorKind], dir: &Path) -> (RunResult, Option<serde
         correction_ns: 0,
         record_dir: dir.to_path_buf(),
         rules: RULES_V0,
+        start: None,
     };
     let open = open_session(setup, Box::new(input), None).expect("開けるはず");
     let last = std::sync::Mutex::new(None);

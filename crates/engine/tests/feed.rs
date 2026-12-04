@@ -172,6 +172,7 @@ fn feed(score: &[u8], midi: &[u8], t: Timing, dir: &Path, o: Opts) -> Run {
         correction_ns: o.correction_ns,
         record_dir: dir.to_path_buf(),
         rules: RULES_V0,
+        start: None,
     };
     let open = open_session(setup, Box::new(input), audio_of(o.audio)).expect("開けるはず");
     let seen = Mutex::new(Vec::new());
@@ -665,6 +666,7 @@ fn setup_for(score: &[u8], t: Timing, dir: &Path) -> PracticeSetup {
         correction_ns: 0,
         record_dir: dir.to_path_buf(),
         rules: RULES_V0,
+        start: None,
     }
 }
 

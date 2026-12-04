@@ -79,6 +79,15 @@ impl From<&RunResult> for ResultRecord {
     }
 }
 
+/// 止まった位置から始めた回の始めた位置（REQ-116）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct StartRecord {
+    /// 元の小節の文書の中の順番（0 始まり）。
+    pub measure_index: usize,
+    /// その小節を弾くのが何回目か（1 始まり）。
+    pub pass: u32,
+}
+
 /// `result.json` の中身（仕様書10章の「`result.json` に入れるもの」）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RunRecord {
@@ -88,8 +97,11 @@ pub struct RunRecord {
     pub score_sha256: String,
     /// 練習のテンポ。
     pub tempo: TempoRecord,
-    /// 前カウントの終わり（楽譜の位置 0）の時刻（ns）。
+    /// 前カウントの終わりの時刻（ns）。全曲の回は楽譜の位置 0、止まった位置から始めた回はその位置（`start`）。
     pub count_in_end_ns: i64,
+    /// 止まった位置から始めた回の始めた位置（REQ-116）。全曲の回は書かない（それまでの記録と同じ形）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<StartRecord>,
     /// 補正の値（ns。遅れを正で持つ）。
     pub correction_ns: i64,
     /// 受けた MIDI のメッセージ（回の終わりまで）。
@@ -269,6 +281,7 @@ mod tests {
             score_sha256: score_hash(b"x"),
             tempo: TempoRecord { num: 60, den: 1 },
             count_in_end_ns: 4_000_000_000,
+            start: None,
             correction_ns: 0,
             events: Vec::new(),
             clicks: Vec::new(),

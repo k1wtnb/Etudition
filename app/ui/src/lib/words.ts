@@ -43,6 +43,7 @@ export const T = {
   recent: "最近の曲",
   last: "前回",
   notFound: "見つかりません",
+  startHere: "ここから始める",
   devices: "機器",
   cannotOpen: "この楽譜は開けません",
   close: "閉じる",
@@ -96,6 +97,11 @@ export function passWord(pass: number): string {
 /** 小節の番号（文書の順番に 1 を足す。仕様書 8 章）。 */
 export function measureWord(measureIndex: number): string {
   return `${measureIndex + 1} 小節目`;
+}
+
+/** 止まった位置から始めた回の文（全曲の回と区別する。REQ-116）。 */
+export function startedSentence(measureIndex: number, pass: number): string {
+  return `${measureWord(measureIndex)}（${passWord(pass)}）から始めた回です。`;
 }
 
 /** 不合格の文（届かなかった項目の名前を並べる）。 */

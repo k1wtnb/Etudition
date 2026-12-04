@@ -53,6 +53,48 @@ pub struct Expansion {
     pub issues: Vec<Issue>,
 }
 
+/// 止まった位置から始める回の始めた位置（仕様書 9 章、REQ-116、Q-54）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StartPoint {
+    /// 展開した後の小節の列の何番目から始めたか。
+    pub visit: usize,
+    /// 元の小節の文書の中の順番。
+    pub measure_index: usize,
+    /// その小節を弾くのが何回目か（1 始まり）。
+    pub pass: u32,
+    /// 始めた位置（その小節の頭。四分音符の数）。
+    pub position: Quarters,
+    /// 元のお手本で、採点の対象に残る最初の音の番号（これより前の音は、抜けた音にも分母にも入れない）。
+    pub first_ref: usize,
+}
+
+impl Expansion {
+    /// 展開した小節の `visit` 番目の頭から曲の終わりまでのお手本（止まった位置から始める回。REQ-116）。
+    /// お手本の並び（SR-01）は位置の順なので、残るのは列の後ろ側で、位置は元のまま。
+    /// `visit` が範囲の外のとき、その位置から後にお手本の音がないときは `None`。
+    pub fn from_visit(&self, visit: usize) -> Option<(Expansion, StartPoint)> {
+        let m = self.measures.get(visit)?;
+        let first_ref = self.sounding.partition_point(|n| n.start < m.start);
+        if first_ref == self.sounding.len() {
+            return None;
+        }
+        Some((
+            Expansion {
+                measures: self.measures[visit..].to_vec(),
+                sounding: self.sounding[first_ref..].to_vec(),
+                issues: self.issues.clone(),
+            },
+            StartPoint {
+                visit,
+                measure_index: m.measure_index,
+                pass: m.pass,
+                position: m.start,
+                first_ref,
+            },
+        ))
+    }
+}
+
 /// 小節の弾く順番（元の小節の番号の列）を決める。
 ///
 /// 扱う記号：前向き・後ろ向きの繰り返し記号（`times`）、かっこ（番号の一覧）、

@@ -204,6 +204,22 @@ export function stopPlace(
   };
 }
 
+/**
+ * 止まった位置の小節の、展開した小節の列の番号（「ここから始める」で渡す。REQ-116）。
+ * 最初の小節（0）のときと、決められないときは null（全曲の「もう一度」と同じになるため）。
+ */
+export function stopVisit(
+  score: ScoreView,
+  stoppedAt: number | null,
+): number | null {
+  const p = stopPlace(score, stoppedAt);
+  if (!p) return null;
+  const v = score.measures.findIndex(
+    (m) => m.measure_index === p.measureIndex && m.pass === p.pass,
+  );
+  return v > 0 ? v : null;
+}
+
 /** 楽譜の譜表の数。 */
 export function staffCount(score: ScoreView): number {
   return Math.max(1, ...score.written.map((w) => w.staff));

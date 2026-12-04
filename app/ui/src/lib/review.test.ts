@@ -11,6 +11,7 @@ import {
   reviewItems,
   shiftOf,
   stopPlace,
+  stopVisit,
   visitAt,
 } from "./review";
 
@@ -182,5 +183,12 @@ describe("位置の帯と今の位置", () => {
       offset: 1,
     });
     expect(stopPlace(score, null)).toBeNull();
+  });
+
+  it("ここから始める：止まった小節の、その回の番号（最初の小節と不明は null）", () => {
+    expect(stopVisit(score, 2)).toBe(2);
+    expect(stopVisit(score, 1)).toBe(1);
+    expect(stopVisit(score, 0)).toBeNull();
+    expect(stopVisit(score, null)).toBeNull();
   });
 });
