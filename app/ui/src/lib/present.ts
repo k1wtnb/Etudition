@@ -36,6 +36,13 @@ const STYLES: Record<MarkKind, MarkStyle> = {
   length: { shape: "underline", color: "#bc4c00", label: "長さ" },
 };
 
+/** 止まった位置の印。 */
+export const STOP_STYLE: MarkStyle = {
+  shape: "dash",
+  color: "#0969da",
+  label: "止",
+};
+
 /** 印の種類の見た目。 */
 export function markStyle(kind: MarkKind): MarkStyle {
   return STYLES[kind];
