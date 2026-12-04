@@ -58,6 +58,8 @@ export class Sheet {
       drawPartNames: false,
       renderSingleHorizontalStaffline: true,
     });
+    // ボードの紙の高さに合わせて小さめに描く（2 段の大譜表が、準備の画面の紙に収まる）
+    this.osmd.zoom = 0.7;
     // OS のライト・ダークが変わったら、楽譜を今の配色で描き直す（仕様書 8-1、UI-01）
     window
       .matchMedia("(prefers-color-scheme: dark)")
