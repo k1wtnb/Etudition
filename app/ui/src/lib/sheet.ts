@@ -41,19 +41,64 @@ export class Sheet {
   /** 楽譜の音符の箱（印の文字を重ねないため。描き直したときに集め直す）。 */
   private boxes: Box[] = [];
 
+  /** 描いた印（OS の配色が変わって描き直したとき、同じ印を描き直すため）。 */
+  private marks: {
+    refIndex: number;
+    style: MarkStyle;
+    extra: string;
+    replace: boolean;
+  }[] = [];
+  private loaded = false;
+
   constructor(private container: HTMLElement) {
     this.osmd = new OpenSheetMusicDisplay(container, {
       backend: "svg",
       autoResize: false,
       drawTitle: false,
+      drawPartNames: false,
       renderSingleHorizontalStaffline: true,
     });
+    // OS のライト・ダークが変わったら、楽譜を今の配色で描き直す（仕様書 8-1、UI-01）
+    window
+      .matchMedia("(prefers-color-scheme: dark)")
+      .addEventListener("change", () => this.redraw());
+  }
+
+  /** 楽譜の線と音符とカーソルの色を、今の配色のトークン（theme.css）に合わせる。描く前に呼ぶ。 */
+  private applyTheme(): void {
+    const css = getComputedStyle(document.documentElement);
+    const v = (name: string) => css.getPropertyValue(name).trim();
+    const ink = v("--ink");
+    const cursor = { type: 1, color: v("--pac"), alpha: 1, follow: true };
+    this.osmd.setOptions({ defaultColorMusic: ink, cursorsOptions: [cursor] });
+    const rules = this.osmd.EngravingRules;
+    rules.StaffLineColor = v("--staff");
+    rules.LedgerLineColorDefault = ink;
+    // カーソルは楽譜を描いた後にできる。できていれば、色を今の配色に直す
+    if (this.osmd.cursor) this.osmd.cursor.CursorOptions = cursor;
+  }
+
+  /** 描き直す（配色が変わったとき）。カーソルの位置と印を保つ。 */
+  redraw(): void {
+    if (!this.loaded) return;
+    this.applyTheme();
+    this.osmd.render();
+    this.boxes = noteBoxes(this.container);
+    const marks = this.marks;
+    this.clearMarks();
+    for (const m of marks) this.mark(m.refIndex, m.style, m.extra, m.replace);
+    const at = this.at;
+    this.at = -1;
+    if (at >= 0) this.at = moveCursor(this.osmd, -1, at);
   }
 
   /** 楽譜を描き、突き合わせる。 */
   async load(score: ScoreView): Promise<SheetSummary> {
     this.score = score;
+    this.loaded = false;
     await this.osmd.load(score.xml);
+    this.loaded = true;
+    this.applyTheme();
     this.osmd.render();
     const { notes, info } = extractNotes(this.osmd);
     this.notes = notes;
@@ -111,6 +156,7 @@ export class Sheet {
   clearMarks(): void {
     this.layer = resetMarkLayer(this.container);
     this.drawn.clear();
+    this.marks = [];
   }
 
   /**
@@ -128,6 +174,7 @@ export class Sheet {
     const w = ref?.written[0];
     const o = w === undefined ? undefined : this.byCoreId.get(w.id);
     if (!this.layer || w === undefined || o === undefined) return false;
+    this.marks.push({ refIndex, style, extra, replace });
     const pass = w.pass > 1 ? `(${w.pass}回目)` : "";
     if (!replace) {
       const label = `${style.label}${pass}${extra}`;

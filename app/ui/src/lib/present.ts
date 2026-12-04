@@ -21,27 +21,35 @@ export type MarkShape =
   | "tri-left"
   | "tri-right"
   | "cross"
-  | "dash"
-  | "underline";
+  | "dash-circle"
+  | "underline"
+  | "dash";
 
-/** 印の見た目（色だけに頼らず、形と文字も変える。REQ-090、I05）。 */
-export type MarkStyle = { shape: MarkShape; color: string; label: string };
+/**
+ * 印の色の分類（モダン版のボードの CAT）：色は分類、形は種類で分ける（色だけに頼らない。REQ-090、I05）。
+ * 色は配色のトークン（theme.css）で決まり、OS のライト・ダークが変わっても描き直さずに変わる。
+ */
+export type MarkCategory = "ok" | "timing" | "pitch" | "len" | "ac";
+
+/** 印の見た目。 */
+export type MarkStyle = { shape: MarkShape; cat: MarkCategory; label: string };
+
+/** 分類の色（CSS の値。SVG の style に書く）。 */
+export function categoryColor(cat: MarkCategory): string {
+  return `var(--p${cat})`;
+}
 
 const STYLES: Record<MarkKind, MarkStyle> = {
-  ok: { shape: "circle", color: "#1a7f37", label: "○" },
-  early: { shape: "tri-left", color: "#9a6700", label: "早" },
-  late: { shape: "tri-right", color: "#8250df", label: "遅" },
-  wrong: { shape: "cross", color: "#cf222e", label: "×" },
-  missed: { shape: "dash", color: "#57606a", label: "抜" },
-  length: { shape: "underline", color: "#bc4c00", label: "長さ" },
+  ok: { shape: "circle", cat: "ok", label: "○" },
+  early: { shape: "tri-left", cat: "timing", label: "早" },
+  late: { shape: "tri-right", cat: "timing", label: "遅" },
+  wrong: { shape: "cross", cat: "pitch", label: "×" },
+  missed: { shape: "dash-circle", cat: "pitch", label: "抜" },
+  length: { shape: "underline", cat: "len", label: "長さ" },
 };
 
 /** 止まった位置の印。 */
-export const STOP_STYLE: MarkStyle = {
-  shape: "dash",
-  color: "#0969da",
-  label: "止",
-};
+export const STOP_STYLE: MarkStyle = { shape: "dash", cat: "ac", label: "止" };
 
 /** 印の種類の見た目。 */
 export function markStyle(kind: MarkKind): MarkStyle {

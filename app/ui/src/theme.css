@@ -459,166 +459,19 @@ kbd {
   letter-spacing: 0.04em;
 }
 
-/* paper */
+/* 紙（楽譜は OSMD が描き、印は osmd.ts が描く） */
+.sheet-host {
+  overflow-x: auto;
+  padding: 8px 12px;
+}
+.sheet-host svg {
+  display: block;
+}
 .paper {
   background: var(--paper);
   border-radius: 12px;
   overflow: hidden;
   box-shadow: inset 0 0 0 1px var(--paperl);
-}
-.paper svg.score {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-.score .sl {
-  stroke: var(--staff);
-  stroke-width: 1;
-}
-.score .bl {
-  stroke: var(--barl);
-  stroke-width: 1.1;
-}
-.score .blk {
-  fill: var(--blk);
-}
-.score .brace {
-  fill: none;
-  stroke: var(--ink);
-  stroke-width: 2.2;
-  stroke-linecap: round;
-}
-.score .clef {
-  fill: none;
-  stroke: var(--ink);
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.score .ts {
-  fill: var(--ink);
-  font-family: "Times New Roman", Georgia, serif;
-  font-weight: 700;
-  text-anchor: middle;
-}
-.score .mn {
-  fill: var(--barno);
-  font: 600 12.5px var(--num);
-}
-.c-ink {
-  color: var(--ink);
-}
-.c-dim {
-  color: var(--dimink);
-}
-.c-timing {
-  color: var(--ptiming);
-}
-.c-pitch {
-  color: var(--ppitch);
-}
-.c-len {
-  color: var(--plen);
-}
-.c-ok {
-  color: var(--pok);
-}
-.score .lgr {
-  stroke: currentColor;
-  stroke-width: 1;
-}
-.score .mk-ok {
-  fill: none;
-  stroke: var(--pok);
-  stroke-width: 1.7;
-}
-.score .mk-x {
-  fill: none;
-  stroke: var(--ppitch);
-  stroke-width: 2.1;
-  stroke-linecap: round;
-}
-.score .mk-plus {
-  fill: none;
-  stroke: var(--ppitch);
-  stroke-width: 2.3;
-  stroke-linecap: round;
-}
-.score .mk-miss {
-  fill: none;
-  stroke: var(--ppitch);
-  stroke-width: 1.4;
-  stroke-dasharray: 2.6 2.1;
-}
-.score .mk-len {
-  stroke: var(--plen);
-  stroke-width: 2.8;
-  stroke-linecap: round;
-}
-.score .mk-tri {
-  fill: var(--ptiming);
-}
-.score .bd .b {
-  fill: currentColor;
-}
-.score .bd .w {
-  fill: var(--onmark);
-}
-.score .bd .ws {
-  fill: none;
-  stroke: var(--onmark);
-  stroke-linecap: round;
-}
-.score .bd.c-ok {
-  color: var(--pok);
-}
-.score .bd.c-pitch {
-  color: var(--ppitch);
-}
-.score .bd.c-timing {
-  color: var(--ptiming);
-}
-.score .bd.c-len {
-  color: var(--plen);
-}
-.score .cur {
-  stroke: var(--pac);
-  stroke-width: 2.6;
-  stroke-linecap: round;
-}
-.score .cur-band {
-  fill: var(--curband);
-}
-.score .stopl {
-  stroke: var(--pac);
-  stroke-width: 1.6;
-  stroke-dasharray: 4 3;
-}
-.score .stop-halo {
-  fill: var(--stophalo);
-  stroke: var(--pac);
-  stroke-width: 1.4;
-  stroke-dasharray: 3 2.5;
-}
-.score .sel-halo {
-  fill: var(--selhalo);
-  stroke: var(--ppitch);
-  stroke-width: 1.4;
-}
-.score .pill-ac {
-  fill: var(--pac);
-}
-.score .pill-t {
-  fill: var(--onmark);
-  font: 600 12px var(--ui);
-  text-anchor: middle;
-}
-.score .fs0 {
-  stop-color: var(--paper);
-  stop-opacity: 0;
-}
-.score .fs1 {
-  stop-color: var(--paper);
-  stop-opacity: 1;
 }
 
 /* overview band (16 bars) */
