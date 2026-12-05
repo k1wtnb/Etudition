@@ -56,6 +56,8 @@ export class Sheet {
     replace: boolean;
   }[] = [];
   private loaded = false;
+  /** 狭い窓か（theme.css の狭い窓の @media と同じ条件。VGA まで）。 */
+  private narrow = window.matchMedia(NARROW_WINDOW);
 
   constructor(private container: HTMLElement) {
     this.osmd = new OpenSheetMusicDisplay(container, {
@@ -73,21 +75,15 @@ export class Sheet {
       // 小節番号は、ボードのとおり毎小節に描く（形は theme.css の .osmd-measure-number）
       measureNumberInterval: 1,
     });
-    // ボードの紙の高さに合わせて小さめに描く（2 段の大譜表が、準備の画面の紙に収まる）。
-    // 狭い窓（theme.css の狭い窓の @media と同じ条件。VGA まで）では、さらに小さく描く
-    const narrow = window.matchMedia(NARROW_WINDOW);
-    this.osmd.zoom = narrow.matches ? 0.55 : 0.7;
-    narrow.addEventListener("change", () => {
-      this.osmd.zoom = narrow.matches ? 0.55 : 0.7;
-      this.redraw();
-    });
+    // 窓が狭い窓の条件をまたいだら、楽譜の大きさを変えて描き直す（大きさは applyTheme で決める）
+    this.narrow.addEventListener("change", () => this.redraw());
     // OS のライト・ダークが変わったら、楽譜を今の配色で描き直す（仕様書 8-1、UI-01）
     window
       .matchMedia("(prefers-color-scheme: dark)")
       .addEventListener("change", () => this.redraw());
   }
 
-  /** 楽譜の線と音符とカーソルの色を、今の配色のトークン（theme.css）に合わせる。描く前に呼ぶ。 */
+  /** 楽譜の線と音符とカーソルの色を今の配色のトークン（theme.css）に合わせ、倍率を窓の大きさで決める。描く前に呼ぶ。 */
   private applyTheme(): void {
     const css = getComputedStyle(document.documentElement);
     const v = (name: string) => css.getPropertyValue(name).trim();
@@ -95,6 +91,9 @@ export class Sheet {
     // ボードのカーソル：今の音を薄い帯で覆い、左端に線を引く（線と角の丸みは theme.css）
     const cursor = { type: 0, color: v("--pac"), alpha: 0.14, follow: true };
     this.osmd.setOptions({ defaultColorMusic: ink, cursorsOptions: [cursor] });
+    // 楽譜の倍率。基準の大きさでは 1（これまで画面に出ていた大きさ。以前は 0.7 を指定していたが、OSMD の load() が
+    // 倍率を 1 に戻すので効いていなかった。Astra の監査で分かった）。狭い窓では小さく描く。描く前に毎回決める
+    this.osmd.zoom = this.narrow.matches ? 0.8 : 1;
     const rules = this.osmd.EngravingRules;
     rules.StaffLineColor = v("--staff");
     rules.LedgerLineColorDefault = ink;
