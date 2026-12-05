@@ -11,7 +11,14 @@
   },
   "app": {
     "windows": [
-      { "title": "Etudition", "width": 1000, "height": 700, "minWidth": 640, "minHeight": 480 }
+      {
+        "title": "Etudition",
+        "width": 1280,
+        "height": 720,
+        "minWidth": 640,
+        "minHeight": 480,
+        "visible": false
+      }
     ],
     "security": {
       "csp": {

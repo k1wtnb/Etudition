@@ -5,6 +5,7 @@ pub mod practice;
 pub mod recent;
 pub mod ui_time;
 pub mod view;
+pub mod window_size;
 
 /// 状態とコマンドを登録する。流し込みのコマンドは、開発用のビルド（feature `dev-feed`）だけに登録する（REQ-106、AC-23）。
 pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
@@ -40,7 +41,14 @@ pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder
 
 /// アプリを起動する。
 pub fn run_app() {
+    use tauri::Manager;
     register(tauri::Builder::default())
+        .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                window_size::fit_outer(&window);
+            }
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("Tauri のアプリを起動できなかった");
 }
