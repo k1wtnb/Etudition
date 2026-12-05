@@ -21,6 +21,10 @@ import {
 
 /** 突き合わせの数（画面に出して、対応が取れたかを見る）。 */
 export type SheetSummary = {
+  /** 楽譜に書かれた曲の名前（なければ空）。 */
+  title: string;
+  /** 最初の小節の拍子（例：`4/4`。読めなければ空）。 */
+  timeSignature: string;
   written: number;
   writtenMatched: number;
   refs: number;
@@ -41,19 +45,73 @@ export class Sheet {
   /** 楽譜の音符の箱（印の文字を重ねないため。描き直したときに集め直す）。 */
   private boxes: Box[] = [];
 
+  /** 描いた印（OS の配色が変わって描き直したとき、同じ印を描き直すため）。 */
+  private marks: {
+    refIndex: number;
+    style: MarkStyle;
+    extra: string;
+    replace: boolean;
+  }[] = [];
+  private loaded = false;
+
   constructor(private container: HTMLElement) {
     this.osmd = new OpenSheetMusicDisplay(container, {
       backend: "svg",
       autoResize: false,
       drawTitle: false,
+      drawPartNames: false,
+      // 練習の画面には要らない文字を描かない（紙を低くする。テンポは画面が示す）
+      drawFingerings: false,
+      drawMetronomeMarks: false,
+      drawComposer: false,
+      drawSubtitle: false,
+      drawLyricist: false,
       renderSingleHorizontalStaffline: true,
     });
+    // ボードの紙の高さに合わせて小さめに描く（2 段の大譜表が、準備の画面の紙に収まる）
+    this.osmd.zoom = 0.7;
+    // OS のライト・ダークが変わったら、楽譜を今の配色で描き直す（仕様書 8-1、UI-01）
+    window
+      .matchMedia("(prefers-color-scheme: dark)")
+      .addEventListener("change", () => this.redraw());
+  }
+
+  /** 楽譜の線と音符とカーソルの色を、今の配色のトークン（theme.css）に合わせる。描く前に呼ぶ。 */
+  private applyTheme(): void {
+    const css = getComputedStyle(document.documentElement);
+    const v = (name: string) => css.getPropertyValue(name).trim();
+    const ink = v("--ink");
+    const cursor = { type: 1, color: v("--pac"), alpha: 1, follow: true };
+    this.osmd.setOptions({ defaultColorMusic: ink, cursorsOptions: [cursor] });
+    const rules = this.osmd.EngravingRules;
+    rules.StaffLineColor = v("--staff");
+    rules.LedgerLineColorDefault = ink;
+    // カーソルは楽譜を描いた後にできる。できていれば、色を今の配色に直す
+    if (this.osmd.cursor) this.osmd.cursor.CursorOptions = cursor;
+  }
+
+  /** 描き直す（配色が変わったとき）。カーソルの位置と印を保つ。 */
+  redraw(): void {
+    if (!this.loaded) return;
+    this.applyTheme();
+    this.osmd.render();
+    this.boxes = noteBoxes(this.container);
+    const marks = this.marks;
+    this.clearMarks();
+    for (const m of marks) this.mark(m.refIndex, m.style, m.extra, m.replace);
+    const at = this.at;
+    this.at = -1;
+    if (at >= 0) this.at = moveCursor(this.osmd, -1, at);
   }
 
   /** 楽譜を描き、突き合わせる。 */
   async load(score: ScoreView): Promise<SheetSummary> {
     this.score = score;
-    await this.osmd.load(score.xml);
+    this.loaded = false;
+    // 楽譜に名前がないとき、OSMD は仮の名前（"Untitled Score"）を付ける。空にして、画面はファイルの名前を使う
+    await this.osmd.load(score.xml, "");
+    this.loaded = true;
+    this.applyTheme();
     this.osmd.render();
     const { notes, info } = extractNotes(this.osmd);
     this.notes = notes;
@@ -92,6 +150,8 @@ export class Sheet {
     this.at = -1;
     this.showCursorAt(Number.NEGATIVE_INFINITY);
     return {
+      title: this.osmd.Sheet.TitleString?.trim() ?? "",
+      timeSignature: this.timeSignature(),
       written: score.written.length,
       writtenMatched: match.byCoreId.size,
       refs: score.notes.length,
@@ -100,17 +160,52 @@ export class Sheet {
     };
   }
 
+  private timeSignature(): string {
+    const ts = this.osmd.Sheet.SourceMeasures[0]?.ActiveTimeSignature;
+    return ts ? `${ts.Numerator}/${ts.Denominator}` : "";
+  }
+
   /** 楽譜の位置 q（四分音符の数）にカーソルを置く。 */
   showCursorAt(q: number): void {
     const step = cursorStepAt(this.entries, q);
-    if (step < 0 || step === this.at) return;
-    this.at = moveCursor(this.osmd, this.at, step);
+    if (step < 0) return;
+    // 楽譜の要素は画面を移ると別の枠に入るので、動かないときも見えているかを確かめる
+    if (step !== this.at) this.at = moveCursor(this.osmd, this.at, step);
+    this.keepCursorInView();
+  }
+
+  /** カーソルが楽譜の見えている所（紙の枠）から外れたら、上下・左右に送って枠の中ほどに出す。 */
+  private keepCursorInView(): void {
+    const el = this.osmd.cursor?.cursorElement;
+    if (!el) return;
+    const frame = this.container.closest(".paper") ?? this.container;
+    const r = el.getBoundingClientRect();
+    const box = frame.getBoundingClientRect();
+    if (box.width === 0 || box.height === 0) return;
+    const inside =
+      r.left >= box.left + box.width * 0.05 &&
+      r.right <= box.right - box.width * 0.1 &&
+      r.top >= box.top &&
+      r.bottom <= box.bottom;
+    if (!inside) el.scrollIntoView({ block: "center", inline: "center" });
+  }
+
+  /** お手本の ref_index の音が見えるよう、楽譜を横に送る。 */
+  scrollTo(refIndex: number): void {
+    const w = this.score?.notes[refIndex]?.written[0];
+    const o = w === undefined ? undefined : this.byCoreId.get(w.id);
+    if (o === undefined) return;
+    noteheadOf(this.osmd, this.notes[o])?.scrollIntoView({
+      inline: "center",
+      block: "nearest",
+    });
   }
 
   /** 印を消す。 */
   clearMarks(): void {
     this.layer = resetMarkLayer(this.container);
     this.drawn.clear();
+    this.marks = [];
   }
 
   /**
@@ -128,6 +223,7 @@ export class Sheet {
     const w = ref?.written[0];
     const o = w === undefined ? undefined : this.byCoreId.get(w.id);
     if (!this.layer || w === undefined || o === undefined) return false;
+    this.marks.push({ refIndex, style, extra, replace });
     const pass = w.pass > 1 ? `(${w.pass}回目)` : "";
     if (!replace) {
       const label = `${style.label}${pass}${extra}`;

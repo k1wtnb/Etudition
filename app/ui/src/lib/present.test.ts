@@ -3,6 +3,7 @@ import type { MarkView } from "./bindings/MarkView";
 import {
   anchorOf,
   beatSymbol,
+  categoryColor,
   cursorStepAt,
   formatScore,
   initialBpm,
@@ -34,7 +35,7 @@ describe("印の種類と形（AC-18 の AI の部分）", () => {
     expect(markKind(mark("missed", "not_judged"))).toBe("missed");
   });
 
-  it("印の種類ごとに、形も色も文字も違う（色だけに頼らない。REQ-090）", () => {
+  it("印の種類ごとに形と文字が違い、色は分類で決まる（色だけに頼らない。REQ-090、ボードの CAT）", () => {
     const kinds: MarkKind[] = [
       "ok",
       "early",
@@ -45,7 +46,15 @@ describe("印の種類と形（AC-18 の AI の部分）", () => {
     ];
     const styles = kinds.map(markStyle);
     expect(new Set(styles.map((s) => s.shape)).size).toBe(kinds.length);
-    expect(new Set(styles.map((s) => s.color)).size).toBe(kinds.length);
+    expect(styles.map((s) => s.cat)).toEqual([
+      "ok",
+      "timing",
+      "timing",
+      "pitch",
+      "pitch",
+      "len",
+    ]);
+    expect(categoryColor("pitch")).toBe("var(--ppitch)");
     expect(new Set(styles.map((s) => s.label)).size).toBe(kinds.length);
   });
 });

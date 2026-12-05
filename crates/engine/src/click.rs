@@ -50,6 +50,12 @@ fn is_multiple(p: Quarters, unit: Quarters) -> bool {
 impl ClickPlan {
     /// 前カウント（位置 −1小節 から）と、曲の間（最後の音の終わりの前まで）のクリック。
     pub fn new(timing: &Timing, meter: Meter, expansion: &Expansion) -> ClickPlan {
+        ClickPlan::from(timing, meter, expansion, Quarters::ZERO)
+    }
+
+    /// 位置 `from` から始める回（REQ-116）：前カウントは `from` の前の 1 小節（終わりがちょうど `from`）、
+    /// その後は曲の間（楽譜の位置 0 からのクリックの格子のうち、`from` 以後）。`index` は列の順。
+    pub fn from(timing: &Timing, meter: Meter, expansion: &Expansion, from: Quarters) -> ClickPlan {
         let unit = meter.click_unit();
         let n = i64::from(meter.clicks());
         let measure = meter.measure();
@@ -60,26 +66,43 @@ impl ClickPlan {
             .map(|s| s.start + s.duration)
             .max()
             .unwrap_or(Quarters::ZERO);
-        let mut clicks = Vec::new();
-        let mut k = -n;
-        loop {
-            let p = Quarters::new(unit.num() * k, unit.den());
-            if k >= 0 && p >= end {
-                break;
-            }
-            let level = if is_multiple(p, measure) {
+        let level_of = |p: Quarters| {
+            if is_multiple(p, measure) {
                 2
             } else if is_multiple(p, beat) {
                 1
             } else {
                 0
-            };
+            }
+        };
+        let mut clicks = Vec::new();
+        let mut push = |p: Quarters, count_in: bool, level: u8| {
             clicks.push(PlannedClick {
-                index: u32::try_from(k + n).unwrap_or(u32::MAX),
+                index: u32::try_from(clicks.len()).unwrap_or(u32::MAX),
                 scheduled_ns: position_to_ns(timing, p),
-                count_in: k < 0,
+                count_in,
                 level,
             });
+        };
+        // 前カウント：強さは前カウントの頭からの位置で決める（全曲の回は、これまでと同じ）
+        for j in 0..n {
+            let off = Quarters::new(unit.num() * j, unit.den());
+            push(from - measure + off, true, level_of(off));
+        }
+        // 曲の間：`from` 以後の、単位の倍数の位置（端数のある弱起の頭から始めても、拍の格子からずらさない）
+        let mut k = i64::try_from(
+            (i128::from(from.num()) * i128::from(unit.den()))
+                .div_euclid(i128::from(from.den()) * i128::from(unit.num())),
+        )
+        .unwrap_or(0);
+        loop {
+            let p = Quarters::new(unit.num() * k, unit.den());
+            if p >= end {
+                break;
+            }
+            if p >= from {
+                push(p, false, level_of(p));
+            }
             k += 1;
         }
         ClickPlan { clicks }
@@ -274,6 +297,18 @@ impl CpalOut {
         self.log_callbacks = true;
         self
     }
+}
+
+/// 既定の音声の出力先の名前（準備の画面の機器の状態。C5）。出力先がなければ `None`。
+/// Windows では COM を初期化するので、画面のスレッド（STA）から呼ばない。
+pub fn default_output_name() -> Option<String> {
+    let device = cpal::default_host().default_output_device()?;
+    Some(
+        device
+            .description()
+            .map(|d| d.name().to_owned())
+            .unwrap_or_default(),
+    )
 }
 
 /// 最初のコールバックを待つ長さ。

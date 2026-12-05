@@ -6,7 +6,13 @@ import type {
   VexFlowGraphicalNote,
 } from "opensheetmusicdisplay";
 import type { OsmdNote } from "./match";
-import { type Box, labelY, liftToClear, type MarkStyle } from "./present";
+import {
+  type Box,
+  categoryColor,
+  labelY,
+  liftToClear,
+  type MarkStyle,
+} from "./present";
 
 /** OSMD の楽譜から、休符でない音符と、その突き合わせ用の値を取り出す。 */
 export function extractNotes(osmd: OpenSheetMusicDisplay): {
@@ -197,7 +203,10 @@ export function drawMark(
   const pad = 3;
   const cx = b.x + b.width / 2;
   const cy = b.y + b.height / 2;
-  const line = { stroke: style.color, "stroke-width": 2, fill: "none" };
+  const color = categoryColor(style.cat);
+  // 色は配色のトークン（CSS の変数）なので、属性ではなく style に書く（OS の配色が変わると描き直さずに変わる）
+  const line = { style: `stroke:${color};fill:none`, "stroke-width": 2 };
+  const fill = { style: `fill:${color}` };
   const r = Math.max(b.width, b.height) / 2 + pad;
   const shapes: SVGElement[] = [];
   switch (style.shape) {
@@ -209,7 +218,7 @@ export function drawMark(
       shapes.push(
         svg("polygon", {
           points: `${x - 8},${cy} ${x},${cy - 5} ${x},${cy + 5}`,
-          fill: style.color,
+          ...fill,
         }),
       );
       break;
@@ -219,11 +228,16 @@ export function drawMark(
       shapes.push(
         svg("polygon", {
           points: `${x + 8},${cy} ${x},${cy - 5} ${x},${cy + 5}`,
-          fill: style.color,
+          ...fill,
         }),
       );
       break;
     }
+    case "dash-circle":
+      shapes.push(
+        svg("circle", { cx, cy, r, ...line, "stroke-dasharray": "3 2.4" }),
+      );
+      break;
     case "cross":
       shapes.push(
         svg("line", {
@@ -278,10 +292,15 @@ export function drawMark(
   const text = svg("text", {
     x: b.x,
     y: labelY(top, 0),
-    fill: style.color,
+    ...fill,
     "font-size": 11,
   });
   text.textContent = label;
+  // 文字のない印（正確、振り返りで選んだ音の囲み）は形だけを描く
+  if (label === "") {
+    layer.append(...shapes);
+    return shapes;
+  }
   layer.append(...shapes, text);
   const tb = text.getBBox();
   // 自分の音符の箱とは重ならない位置から始めるので、他と重なる分だけ上げる

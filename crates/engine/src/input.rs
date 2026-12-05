@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use etudition_core::expand::Expansion;
 use etudition_core::quarters::Quarters;
-use etudition_core::timing::{Timing, position_to_ns};
+use etudition_core::timing::{Timing, position_to_ns, span_to_ns};
 
 use crate::clock::EngineClock;
 
@@ -170,6 +170,32 @@ impl FileInput {
         })
     }
 
+    /// 止まった位置から始める回の流し込み（REQ-116）：時刻 `at_ns`（始めた位置）より前のメッセージを捨てる。
+    /// 全曲の MIDI ファイルから、その位置から弾き始めた演奏を作る（開発用）。
+    #[must_use]
+    pub fn starting_at(mut self, at_ns: i64) -> FileInput {
+        self.msgs
+            .retain(|m| !matches!(m, InputMsg::Midi(r) if r.at_ns < at_ns));
+        self
+    }
+
+    /// 止まった位置から始める回の流し込み（REQ-116）：お手本の後ろ側 `tail` の最初の音の時刻から、
+    /// 対応の窓 `match_window` だけ前より早いメッセージを捨てる（始めた位置の少し前に弾いた正しい音を残す）。
+    /// アプリの開発用の流し込みと試験で、同じ境界を使う。
+    #[must_use]
+    pub fn restarting(
+        self,
+        tail: &Expansion,
+        timing: &Timing,
+        match_window: Quarters,
+    ) -> FileInput {
+        let Some(first) = tail.sounding.iter().map(|s| s.start).min() else {
+            return self;
+        };
+        let cut = position_to_ns(timing, first) - span_to_ns(&timing.tempo, match_window);
+        self.starting_at(cut)
+    }
+
     /// 試験用：送るメッセージの列。
     pub fn messages(&self) -> &[InputMsg] {
         &self.msgs
@@ -276,6 +302,65 @@ pub fn left_over(pending: &Option<InputMsg>, rx: &rtrb::Consumer<InputMsg>) -> u
 /// 入力の機器の名前の一覧から、使う機器を選ぶ。なければ `None`（`NoMidiDevice`）。今は最初のもの（S2b と S3 で見直す）。
 pub fn choose_port(names: &[String]) -> Option<usize> {
     (!names.is_empty()).then_some(0)
+}
+
+/// 入力の機器の名前の一覧（準備の画面の機器の状態。C5）。MIDI の仕組みが使えなければ空。
+pub fn midi_input_names() -> Vec<String> {
+    let Ok(input) = midir::MidiInput::new("Etudition-list") else {
+        return Vec::new();
+    };
+    input
+        .ports()
+        .iter()
+        .map(|p| input.port_name(p).unwrap_or_default())
+        .collect()
+}
+
+/// ノートオンなら音の高さ（ベロシティ 0 は離鍵とみなす）。
+pub fn note_on(msg: &[u8]) -> Option<u8> {
+    match msg {
+        [status, note, velocity, ..] if status & 0xF0 == 0x90 && *velocity > 0 => Some(note & 0x7F),
+        _ => None,
+    }
+}
+
+/// 試し弾き（準備の画面。Q-58）：練習で使う機器（[`choose_port`]）を開き、押した鍵の高さを知らせる。採点も記録もしない。
+/// 落とすと閉じる。練習の回を開く前に閉じる（WinMM は同じ機器を同時に2つ開けない）。
+pub struct TrialInput {
+    _conn: midir::MidiInputConnection<()>,
+    /// 開いた機器の名前。
+    pub port_name: String,
+}
+
+impl TrialInput {
+    /// 機器を開く。`on_note` は midir のスレッドで呼ばれる（練習の回ではないので、時刻は付けない）。
+    pub fn open(mut on_note: impl FnMut(u8) + Send + 'static) -> Result<TrialInput, StartError> {
+        let mut input =
+            midir::MidiInput::new("Etudition-trial").map_err(|_| StartError::NoMidiDevice)?;
+        input.ignore(midir::Ignore::All);
+        let ports = input.ports();
+        let names: Vec<String> = ports
+            .iter()
+            .map(|p| input.port_name(p).unwrap_or_default())
+            .collect();
+        let i = choose_port(&names).ok_or(StartError::NoMidiDevice)?;
+        let conn = input
+            .connect(
+                &ports[i],
+                "etudition-trial",
+                move |_, msg, ()| {
+                    if let Some(n) = note_on(msg) {
+                        on_note(n);
+                    }
+                },
+                (),
+            )
+            .map_err(|e| StartError::Other(format!("MIDI 機器を開けない: {e}")))?;
+        Ok(TrialInput {
+            _conn: conn,
+            port_name: names[i].clone(),
+        })
+    }
 }
 
 /// コールバックから受けたメッセージの内側の列の長さ。
@@ -531,5 +616,24 @@ mod midir_tests {
         let mut pending = None;
         assert!(!relay_input(&mut pending, &mut inner_rx, &mut out));
         assert_eq!(left_over(&pending, &inner_rx), 2);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn note_on_is_a_pressed_key_only() {
+        assert_eq!(
+            note_on(&[0x90, 60, 64]),
+            Some(60),
+            "チャンネル 1 のノートオン"
+        );
+        assert_eq!(note_on(&[0x9F, 72, 1]), Some(72), "チャンネル 16");
+        assert_eq!(note_on(&[0x90, 60, 0]), None, "ベロシティ 0 は離鍵");
+        assert_eq!(note_on(&[0x80, 60, 64]), None, "ノートオフ");
+        assert_eq!(note_on(&[0xB0, 64, 127]), None, "ペダル");
+        assert_eq!(note_on(&[0x90, 60]), None, "短い");
     }
 }

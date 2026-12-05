@@ -190,6 +190,7 @@ fn feed(name: &str, xml: &[u8], perf: &[P], zero_velocity_off: bool) -> RunResul
         correction_ns: 0,
         record_dir: dir.clone(),
         rules: RULES_V0,
+        start: None,
     };
     let open = open_session(setup, Box::new(input), None).expect("開けるはず");
     let outcome = open.run(RunMode::Feed, &|_| {}, &AtomicBool::new(false));

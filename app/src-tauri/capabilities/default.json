@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "主の窓に、Tauri の既定の権限だけを与える",
+  "description": "主の窓に、Tauri の既定の権限と、ファイルを開く窓（Q-57）だけを与える",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "dialog:allow-open"]
 }

@@ -25,9 +25,9 @@ const base: RunResultView = {
   notes: [],
   extras: [],
   items: {
-    pitch: { errors: 1, denominator: 3, q: 666_666 },
-    timing: { errors: 0, denominator: 3, q: 1_000_000 },
-    duration: { errors: 0, denominator: 3, q: 1_000_000 },
+    pitch: { errors: 1, denominator: 3, q: 666_666, passed: false },
+    timing: { errors: 0, denominator: 3, q: 1_000_000, passed: null },
+    duration: { errors: 0, denominator: 3, q: 1_000_000, passed: true },
   },
   passed: false,
   stopped_at: null,
@@ -43,9 +43,15 @@ describe("回の終わり方ごとの表示（仕様書 10-1）", () => {
     expect(o).toEqual({
       kind: "scored",
       items: [
-        { name: "音程", score: "66.6666", errors: 1, of: 3 },
-        { name: "タイミング", score: "100.0000", errors: 0, of: 3 },
-        { name: "音の長さ", score: "100.0000", errors: 0, of: 3 },
+        { name: "音程", score: "66.6666", errors: 1, of: 3, passed: false },
+        {
+          name: "タイミング",
+          score: "100.0000",
+          errors: 0,
+          of: 3,
+          passed: null,
+        },
+        { name: "音の長さ", score: "100.0000", errors: 0, of: 3, passed: true },
       ],
       passed: false,
       cap: false,
