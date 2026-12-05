@@ -104,7 +104,7 @@ const legendKinds = ["early", "late", "wrong", "missed", "length", "extra"] as c
       {/if}
     </div>
     <div class="card side">
-      <div class="sh">{T.mistakes}<span class="n">{n.wrong}</span>{WORD.extra}<span class="n">{n.extra}</span></div>
+      <div class="sh"><span class="pair">{T.mistakes}<span class="n">{n.wrong}</span></span><span class="pair">{WORD.extra}<span class="n">{n.extra}</span></span></div>
       <div class="list">
         {#each groups as g}
           {#if passes.length > 1}

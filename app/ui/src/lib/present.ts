@@ -23,7 +23,8 @@ export type MarkShape =
   | "cross"
   | "dash-circle"
   | "underline"
-  | "dash";
+  | "dash"
+  | "halo";
 
 /**
  * 印の色の分類（モダン版のボードの CAT）：色は分類、形は種類で分ける（色だけに頼らない。REQ-090、I05）。
@@ -53,7 +54,7 @@ export const STOP_STYLE: MarkStyle = { shape: "dash", cat: "ac", label: "止" };
 
 /** 振り返りで選んだ音を囲む印。 */
 export function selectStyle(cat: MarkCategory): MarkStyle {
-  return { shape: "dash", cat, label: "" };
+  return { shape: "halo", cat, label: "" };
 }
 
 /** 印の種類の見た目。 */
