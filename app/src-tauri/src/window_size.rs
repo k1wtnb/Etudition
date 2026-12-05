@@ -39,12 +39,12 @@ pub fn drop_hidden_borders(frame: (f64, f64), scale: f64) -> (f64, f64) {
 }
 
 /// 窓の枠の厚みを測り、最小と起動時の大きさを、枠を含めた大きさで設定してから窓を出す。
-/// 測れなかったときも、窓は出す（設定の内側の大きさのまま）。
-pub fn fit_outer<R: Runtime>(window: &WebviewWindow<R>) {
+/// 測れなかったときも、窓は出す（設定の内側の大きさのまま）。窓を出せなかったときはエラーを返す。
+pub fn fit_outer<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
     if let Err(e) = apply(window) {
         eprintln!("窓の大きさを設定できなかった：{e}");
     }
-    let _ = window.show();
+    window.show()
 }
 
 fn apply<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {

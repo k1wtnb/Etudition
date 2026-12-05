@@ -44,9 +44,11 @@ pub fn run_app() {
     use tauri::Manager;
     register(tauri::Builder::default())
         .setup(|app| {
-            if let Some(window) = app.get_webview_window("main") {
-                window_size::fit_outer(&window);
-            }
+            // 窓は隠して作る（tauri.conf.json の visible:false）。出せないときは起動の失敗にする
+            let window = app
+                .get_webview_window("main")
+                .ok_or("窓（main）が見つからない")?;
+            window_size::fit_outer(&window)?;
             Ok(())
         })
         .run(tauri::generate_context!())
