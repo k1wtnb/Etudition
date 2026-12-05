@@ -32,6 +32,9 @@ export type SheetSummary = {
   unresolved: { index: number; reason: string }[];
 };
 
+/** 狭い窓の条件。theme.css の狭い窓の @media と同じにする。 */
+const NARROW_WINDOW = "(max-width: 899px), (max-height: 639px)";
+
 export class Sheet {
   private osmd: OpenSheetMusicDisplay;
   private notes: Note[] = [];
@@ -70,8 +73,14 @@ export class Sheet {
       // 小節番号は、ボードのとおり毎小節に描く（形は theme.css の .osmd-measure-number）
       measureNumberInterval: 1,
     });
-    // ボードの紙の高さに合わせて小さめに描く（2 段の大譜表が、準備の画面の紙に収まる）
-    this.osmd.zoom = 0.7;
+    // ボードの紙の高さに合わせて小さめに描く（2 段の大譜表が、準備の画面の紙に収まる）。
+    // 狭い窓（theme.css の狭い窓の @media と同じ条件。VGA まで）では、さらに小さく描く
+    const narrow = window.matchMedia(NARROW_WINDOW);
+    this.osmd.zoom = narrow.matches ? 0.55 : 0.7;
+    narrow.addEventListener("change", () => {
+      this.osmd.zoom = narrow.matches ? 0.55 : 0.7;
+      this.redraw();
+    });
     // OS のライト・ダークが変わったら、楽譜を今の配色で描き直す（仕様書 8-1、UI-01）
     window
       .matchMedia("(prefers-color-scheme: dark)")
@@ -89,6 +98,9 @@ export class Sheet {
     const rules = this.osmd.EngravingRules;
     rules.StaffLineColor = v("--staff");
     rules.LedgerLineColorDefault = ink;
+    // 紙の上下の空きを詰める（狭い窓でも大譜表が紙に収まる。上は印の文字の分を残す）
+    rules.PageTopMargin = 2;
+    rules.PageBottomMargin = 1;
     // カーソルは楽譜を描いた後にできる。できていれば、色を今の配色に直す
     if (this.osmd.cursor) this.osmd.cursor.CursorOptions = cursor;
   }
