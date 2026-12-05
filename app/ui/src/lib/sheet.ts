@@ -67,6 +67,8 @@ export class Sheet {
       drawSubtitle: false,
       drawLyricist: false,
       renderSingleHorizontalStaffline: true,
+      // 小節番号は、ボードのとおり毎小節に描く（形は theme.css の .osmd-measure-number）
+      measureNumberInterval: 1,
     });
     // ボードの紙の高さに合わせて小さめに描く（2 段の大譜表が、準備の画面の紙に収まる）
     this.osmd.zoom = 0.7;
@@ -81,7 +83,8 @@ export class Sheet {
     const css = getComputedStyle(document.documentElement);
     const v = (name: string) => css.getPropertyValue(name).trim();
     const ink = v("--ink");
-    const cursor = { type: 1, color: v("--pac"), alpha: 1, follow: true };
+    // ボードのカーソル：今の音を薄い帯で覆い、左端に線を引く（線と角の丸みは theme.css）
+    const cursor = { type: 0, color: v("--pac"), alpha: 0.14, follow: true };
     this.osmd.setOptions({ defaultColorMusic: ink, cursorsOptions: [cursor] });
     const rules = this.osmd.EngravingRules;
     rules.StaffLineColor = v("--staff");

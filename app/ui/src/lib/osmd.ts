@@ -280,6 +280,22 @@ export function drawMark(
         }),
       );
       break;
+    case "halo": {
+      // 振り返りで選んだ音：角の丸い四角を薄く塗り、線で囲む（ボードの sel-halo）
+      const side = Math.max(b.width, b.height) + 14;
+      shapes.push(
+        svg("rect", {
+          x: cx - side / 2,
+          y: cy - side / 2,
+          width: side,
+          height: side,
+          rx: 5,
+          style: `fill:${color};fill-opacity:0.14;stroke:${color}`,
+          "stroke-width": 1.4,
+        }),
+      );
+      break;
+    }
   }
   // 文字の置き場所の基準：この音符の SVG の箱（和音全体と符尾を含む）の上端。取れなければ符頭の上端
   const g = osmd.EngravingRules.GNote(note) as VexFlowGraphicalNote | undefined;

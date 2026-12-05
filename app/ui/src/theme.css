@@ -467,6 +467,17 @@ kbd {
 .sheet-host svg {
   display: block;
 }
+/* カーソル（OSMD が img で描く帯）の左端の線（ボードの cur と cur-band） */
+.sheet-host img[id^="cursorImg"] {
+  border-left: 2.6px solid var(--pac);
+  border-radius: 4px;
+}
+/* 小節番号（ボードの mn） */
+.sheet-host .osmd-measure-number text {
+  fill: var(--barno);
+  font-family: var(--num);
+  font-weight: 600;
+}
 .paper {
   background: var(--paper);
   border-radius: 12px;
