@@ -1,0 +1,12 @@
+# 部品の中にライセンスのファイルがないものの、ライセンスの文
+
+`scripts/third_party_notices.py` が、部品のフォルダーにライセンスのファイルを見つけられなかったときに使います。
+フォルダーの名前は `<部品の名前>-<版>` です。npm の `isarray` 1.0.0 は、ここには写さず、生成するときにパッケージの README.md の「License」の節を読みます。中身は、元の文を改変せずに写しています（取った日：2026-12-06）。
+
+| 部品 | 取った元 |
+|---|---|
+| `alloc-stdlib` 0.3.0 | dropbox/rust-alloc-no-stdlib の `LICENSE`（コミット 0a81fd6928ea3b33c8cd484aa4575d50ffb98012。crate の `.cargo_vcs_info.json` の値） |
+| `dasp_sample` 0.11.0 | RustAudio/sample の `LICENSE-MIT` と `LICENSE-APACHE`（コミット 97c3bb9b2363c0b46ac1633858bf1054fd02a980。同上） |
+| `midly` 0.5.3 | negamartin/midly の `LICENSE`（コミット 816cb2a585b4d5d1fd7aeb0cb35668f21dc00869。同上） |
+| `ts-rs` 12.0.1 | Aleph-Alpha/ts-rs の `LICENSE`（コミット 7182ad8289596097235406b715fa04506443b4ad。同上） |
+| `webview2-com` 0.39.1、`webview2-com-sys` 0.39.1 | wravery/webview2-rs の `LICENSE`（コミット edc2caf886175ccaebe86078c9cfe1ae2a187328。同上） |
