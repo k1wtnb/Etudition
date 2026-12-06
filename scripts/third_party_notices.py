@@ -3,13 +3,17 @@
 対象は、実行ファイルに入る部品だけとする。
 - Rust：`cargo tree -e normal,no-proc-macro` で出る、Windows 向けの etudition-app の依存
   （手続きマクロとビルドだけの依存は実行ファイルに入らないので外す）。
-- 画面：`pnpm licenses list --prod` で出る、配布物に入る npm の依存。
+- 画面：`pnpm licenses list --prod` で出る、配布物に入る npm の依存と、
+  開発の依存だが画面に組み込まれるもの（`BUNDLED_DEV`。svelte の実行部分）。
 
 各部品のフォルダーにある LICENSE、COPYING、NOTICE などのファイルの中身を、そのまま並べる。
-ライセンスのファイルがない部品は、最後に一覧にする（人間が中身を確かめる）。
+部品の中にないときは `scripts/third_party_licenses/<名前>-<版>/` のファイルを使う（取った元はその README.md）。
+それもないときは、部品の README.md の「License」の節を使う（isarray。上流の文をリポジトリに写さずに済む）。
+どれにもない部品は、最後に一覧にする（人間が中身を確かめる）。
 
 これは依存の一覧から作る候補の下書きで、配布物にそのまま入れられる完全な表示ではない。
-既知の漏れ：画面に組み込まれる svelte の実行部分（package.json では開発の依存なので `--prod` に出ない）。
+既知の漏れ：`webview2-com-sys` が実行ファイルに取り込む Microsoft の WebView2 SDK のローダー
+（MSVC では `WebView2LoaderStatic` を静的にリンクする。SDK のライセンスの文は、この下書きにまだ入れていない）。
 探すのは各部品のフォルダーの直下だけ。
 
 使い方（リポジトリのルートで。Python 3.10 以上、標準ライブラリだけ）：
@@ -27,6 +31,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TARGET = "x86_64-pc-windows-msvc"
+SUPPLEMENT = ROOT / "scripts" / "third_party_licenses"
+# 開発の依存だが、画面の配布物に組み込まれる npm の部品
+BUNDLED_DEV = ["svelte"]
 LICENSE_FILE = re.compile(r"^(LICEN[CS]E|COPYING|NOTICE|COPYRIGHT)", re.IGNORECASE)
 
 
@@ -103,18 +110,59 @@ def npm_components() -> list[Component]:
         for p in pkgs:
             for version, path in zip(p["versions"], p["paths"]):
                 out.append(Component("npm", p["name"], version, lic, Path(path)))
+    for name in BUNDLED_DEV:
+        folder = ROOT / "app" / "ui" / "node_modules" / name
+        meta = json.loads((folder / "package.json").read_text(encoding="utf-8"))
+        out.append(
+            Component(
+                "npm", name, meta["version"], meta.get("license", "(記載なし)"), folder
+            )
+        )
     return out
 
 
 def read_texts(c: Component) -> None:
-    """部品のフォルダーにあるライセンスのファイルを読む。"""
-    if c.folder is None or not c.folder.is_dir():
-        return
-    for f in sorted(c.folder.iterdir()):
-        if f.is_file() and LICENSE_FILE.match(f.name):
-            c.texts.append(
-                (f.name, f.read_text(encoding="utf-8", errors="replace").strip())
-            )
+    """部品のフォルダーにあるライセンスのファイルを読む。なければ補いのフォルダーから読む。"""
+    if c.folder is not None and c.folder.is_dir():
+        for f in sorted(c.folder.iterdir()):
+            if f.is_file() and LICENSE_FILE.match(f.name):
+                c.texts.append(
+                    (f.name, f.read_text(encoding="utf-8", errors="replace").strip())
+                )
+    supplement = SUPPLEMENT / f"{c.name}-{c.version}"
+    if not c.texts and supplement.is_dir():
+        for f in sorted(supplement.iterdir()):
+            if f.is_file():
+                text = f.read_text(encoding="utf-8", errors="replace").strip()
+                c.texts.append(
+                    (f"{f.name}（部品の元のリポジトリなどから補った）", text)
+                )
+    if not c.texts and c.folder is not None:
+        section = readme_license(c.folder)
+        if section:
+            c.texts.append(("README.md の License の節", section))
+
+
+def readme_license(folder: Path) -> str | None:
+    """部品の README.md の「License」の見出しから、同じ深さ以上の次の見出しの前までを返す。"""
+    readme = folder / "README.md"
+    if not readme.is_file():
+        return None
+    lines = readme.read_text(encoding="utf-8", errors="replace").splitlines()
+    for i, line in enumerate(lines):
+        head = re.match(r"^(#+)\s*licen[cs]e\s*$", line.strip(), re.IGNORECASE)
+        if not head:
+            continue
+        body = []
+        for rest in lines[i + 1 :]:
+            nxt = re.match(r"^(#+)\s", rest)
+            if nxt and len(nxt.group(1)) <= len(head.group(1)):
+                break
+            body.append(rest)
+        text = "\n".join(body).strip()
+        text = text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+        return text or None
+    return None
 
 
 def write(components: list[Component], dest: Path) -> list[Component]:
@@ -123,7 +171,7 @@ def write(components: list[Component], dest: Path) -> list[Component]:
     lines = [
         "Etudition が使っている第三者の部品と、そのライセンス",
         "",
-        "この配布物には、次の部品が含まれます。各部品の著作権表示とライセンスの全文を、部品ごとに載せます。",
+        "この配布物には、次の部品が含まれます。部品ごとに、集めた著作権表示とライセンスの文を載せます。",
         "",
     ]
     for c in components:
