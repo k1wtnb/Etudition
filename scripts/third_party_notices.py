@@ -7,7 +7,7 @@
   開発の依存だが画面に組み込まれるもの（`BUNDLED_DEV`。svelte の実行部分）。
 - crate が実行ファイルに取り込む、crate ではない部品（`EMBEDDED`）。
   `webview2-com-sys` が MSVC で静的にリンクする、Microsoft の WebView2 SDK のローダー
-  （`WebView2LoaderStatic`）。SDK の版は、その crate の CHANGELOG に書かれた版。
+  （`WebView2LoaderStatic`）。SDK の版は、crate の上流の生成ツールが取る版（同梱の DLL の版と同じ）。
 
 各部品のフォルダーにある LICENSE、COPYING、NOTICE などのファイルの中身を、そのまま並べる。
 部品の中にないときは `scripts/third_party_licenses/<名前>-<版>/` のファイルを使う（取った元はその README.md）。
@@ -43,7 +43,7 @@ EMBEDDED = [
         "webview2-com-sys",
         "0.39.1",
         "Microsoft.Web.WebView2",
-        "1.0.3650.58",
+        "1.0.3800.47",
         "Microsoft の BSD 3 条項型の文（下に載せる）",
     ),
 ]
