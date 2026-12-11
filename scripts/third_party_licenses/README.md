@@ -10,3 +10,4 @@
 | `midly` 0.5.3 | negamartin/midly の `LICENSE`（コミット 816cb2a585b4d5d1fd7aeb0cb35668f21dc00869。同上） |
 | `ts-rs` 12.0.1 | Aleph-Alpha/ts-rs の `LICENSE`（コミット 7182ad8289596097235406b715fa04506443b4ad。同上） |
 | `webview2-com` 0.39.1、`webview2-com-sys` 0.39.1 | wravery/webview2-rs の `LICENSE`（コミット edc2caf886175ccaebe86078c9cfe1ae2a187328。同上） |
+| `Microsoft.Web.WebView2` 1.0.3650.58（`webview2-com-sys` 0.39.1 が取り込む WebView2 SDK のローダー） | nuget.org のこの版のライセンスのページ（パッケージの `LICENSE.txt` を表示したもの。取った日：2026-12-11）。版は `webview2-com-sys` 0.39.1 の CHANGELOG の「update WebView2 SDK to 1.0.3650.58」による |

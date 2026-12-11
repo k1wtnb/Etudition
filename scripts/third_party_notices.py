@@ -5,6 +5,9 @@
   （手続きマクロとビルドだけの依存は実行ファイルに入らないので外す）。
 - 画面：`pnpm licenses list --prod` で出る、配布物に入る npm の依存と、
   開発の依存だが画面に組み込まれるもの（`BUNDLED_DEV`。svelte の実行部分）。
+- crate が実行ファイルに取り込む、crate ではない部品（`EMBEDDED`）。
+  `webview2-com-sys` が MSVC で静的にリンクする、Microsoft の WebView2 SDK のローダー
+  （`WebView2LoaderStatic`）。SDK の版は、その crate の CHANGELOG に書かれた版。
 
 各部品のフォルダーにある LICENSE、COPYING、NOTICE などのファイルの中身を、そのまま並べる。
 部品の中にないときは `scripts/third_party_licenses/<名前>-<版>/` のファイルを使う（取った元はその README.md）。
@@ -12,8 +15,6 @@
 どれにもない部品は、最後に一覧にする（人間が中身を確かめる）。
 
 これは依存の一覧から作る候補の下書きで、配布物にそのまま入れられる完全な表示ではない。
-既知の漏れ：`webview2-com-sys` が実行ファイルに取り込む Microsoft の WebView2 SDK のローダー
-（MSVC では `WebView2LoaderStatic` を静的にリンクする。SDK のライセンスの文は、この下書きにまだ入れていない）。
 探すのは各部品のフォルダーの直下だけ。
 
 使い方（リポジトリのルートで。Python 3.10 以上、標準ライブラリだけ）：
@@ -34,6 +35,18 @@ TARGET = "x86_64-pc-windows-msvc"
 SUPPLEMENT = ROOT / "scripts" / "third_party_licenses"
 # 開発の依存だが、画面の配布物に組み込まれる npm の部品
 BUNDLED_DEV = ["svelte"]
+# crate が実行ファイルに取り込む、crate ではない部品：
+# （取り込む crate、その crate の版、部品の名前、部品の版、ライセンス）。
+# crate の版が変わったら、部品の版とライセンスの文を確かめ直す。
+EMBEDDED = [
+    (
+        "webview2-com-sys",
+        "0.39.1",
+        "Microsoft.Web.WebView2",
+        "1.0.3650.58",
+        "Microsoft の BSD 3 条項型の文（下に載せる）",
+    ),
+]
 LICENSE_FILE = re.compile(r"^(LICEN[CS]E|COPYING|NOTICE|COPYRIGHT)", re.IGNORECASE)
 
 
@@ -121,6 +134,22 @@ def npm_components() -> list[Component]:
     return out
 
 
+def embedded_components(rust: list[Component]) -> list[Component]:
+    """crate が実行ファイルに取り込む、crate ではない部品。crate の版が違えば止める。"""
+    versions = {c.name: c.version for c in rust}
+    out = []
+    for crate, crate_version, name, version, lic in EMBEDDED:
+        if crate not in versions:
+            continue
+        if versions[crate] != crate_version:
+            sys.exit(
+                f"{crate} が {versions[crate]} になった。{name} の版とライセンスを確かめ、"
+                "EMBEDDED を直す"
+            )
+        out.append(Component(f"{crate} が取り込む", name, version, lic, None))
+    return out
+
+
 def read_texts(c: Component) -> None:
     """部品のフォルダーにあるライセンスのファイルを読む。なければ補いのフォルダーから読む。"""
     if c.folder is not None and c.folder.is_dir():
@@ -199,15 +228,19 @@ def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__)
         return 2
+    rust = rust_components()
     components = sorted(
-        rust_components() + npm_components(),
+        rust + embedded_components(rust) + npm_components(),
         key=lambda c: (c.kind, c.name.lower(), c.version),
     )
     for c in components:
         read_texts(c)
     missing = write(components, Path(sys.argv[1]))
-    rust = sum(c.kind == "Rust" for c in components)
-    print(f"部品 {len(components)} 件（Rust {rust}、npm {len(components) - rust}）")
+    kinds: dict[str, int] = {}
+    for c in components:
+        kinds[c.kind] = kinds.get(c.kind, 0) + 1
+    detail = "、".join(f"{k} {n}" for k, n in kinds.items())
+    print(f"部品 {len(components)} 件（{detail}）")
     print(f"ライセンスのファイルがないもの {len(missing)} 件")
     for c in missing:
         print(f"  {c.kind} {c.name} {c.version}：{c.license}")
