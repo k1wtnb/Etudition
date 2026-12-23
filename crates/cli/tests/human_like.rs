@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use etudition_core::expand::{SoundingNote, check_playable, expand};
 use etudition_core::meter::Meter;
-use etudition_core::perf::{PerfEvent, PerfKind};
+use etudition_core::perf::{PerfEvent, PerfKind, PlayedNote};
 use etudition_core::quarters::Quarters;
 use etudition_core::rules::{Rules, rules_v1};
 use etudition_core::score::read_score;
@@ -99,13 +99,19 @@ fn play(refs: &[SoundingNote], t: &Timing, feel: Feel, rng: &mut Rng) -> Vec<Pla
         }
         i += size;
     }
-    // 同じ鍵は、次に押す前に離す（鍵は1つしかない）
-    for a in 0..out.len() {
-        if let Some(next) = out[a + 1..].iter().find(|b| b.note == out[a].note) {
-            out[a].off = out[a].off.min(next.on - 10 * MS);
+    out
+}
+
+/// 同じ鍵を、次に押す前に離す（鍵は1つしかない）。実際に押した順で見る。
+/// ずれを足した結果、同じ鍵を離す間もなく押すことになったら、弾けない演奏なので `false`。
+fn release_before_next(played: &mut [Played]) -> bool {
+    played.sort_by_key(|p| p.on);
+    for a in 0..played.len() {
+        if let Some(next) = played[a + 1..].iter().find(|b| b.note == played[a].note) {
+            played[a].off = played[a].off.min(next.on - 10 * MS);
         }
     }
-    out
+    played.iter().all(|p| p.off > p.on)
 }
 
 fn score(refs: &[SoundingNote], timing: Timing, rules: &Rules, played: &[Played]) -> RunResult {
@@ -136,14 +142,26 @@ fn score(refs: &[SoundingNote], timing: Timing, rules: &Rules, played: &[Played]
     score_run(&input, end)
 }
 
-/// 音程と長さの誤りの数（合否に使う2項目）。
-fn errors(r: &RunResult) -> (u32, u32, u32) {
-    let i = r.items.expect("正常に終わった回には点数がある");
-    (i.pitch.errors, i.duration.errors, i.timing.errors)
+/// 音程が正しくないか、長さが短い・長いとされた、お手本の音の数。
+fn wrong_notes(r: &RunResult) -> usize {
+    r.notes
+        .iter()
+        .filter(|n| {
+            n.pitch != PitchResult::Correct
+                || matches!(n.duration, DurationResult::Short | DurationResult::Long)
+        })
+        .count()
 }
 
-/// 誤りを4つ入れて弾き、印が付かなかった数を返す（違う音高2つ、抜け1つ、短すぎる音1つ）。
-fn missed_errors(refs: &[SoundingNote], t: Timing, rules: &Rules, feel: Feel, seed: u64) -> usize {
+/// 誤りを4つ入れて弾き（違う音高2つ、抜け1つ、短すぎる音1つ）、入れた種類どおりに見つからなかった数を返す。
+/// 弾けない演奏になったら `None`。
+fn missed_errors(
+    refs: &[SoundingNote],
+    t: Timing,
+    rules: &Rules,
+    feel: Feel,
+    seed: u64,
+) -> Option<usize> {
     let mut rng = Rng(seed);
     let mut played = play(refs, &t, feel, &mut rng);
     // 最後の組は回の終わりを決めるので、誤りを入れない
@@ -157,31 +175,45 @@ fn missed_errors(refs: &[SoundingNote], t: Timing, rules: &Rules, feel: Feel, se
         }
     }
     for &k in &at[..2] {
-        // 同時に鳴る音とぶつからない、いちばん近い上の鍵
-        let taken = |n: u8| {
-            refs.iter()
-                .any(|r| r.start == refs[k].start && r.pitch == i32::from(n))
+        // 前後 1 秒に押さない、いちばん近い上の鍵
+        let on = played[k].on;
+        let near = |n: u8| {
+            played
+                .iter()
+                .any(|p| p.note == n && (p.on - on).abs() < 1000 * MS)
         };
-        let mut n = played[k].note + 1;
-        while taken(n) {
-            n += 1;
-        }
+        let n = (played[k].note + 1..).find(|&n| !near(n)).unwrap();
         played[k].note = n;
     }
-    let short = at[3];
+    let wrong = [played[at[0]], played[at[1]]];
+    let (dropped, short) = (at[2], at[3]);
     played[short].off = played[short].on + span_to_ns(&t.tempo, refs[short].duration) * 3 / 10;
-    let dropped = at[2];
+    let short = played[short];
     played.remove(dropped);
+    if !release_before_next(&mut played) {
+        return None;
+    }
 
-    let result = score(refs, t, rules, &played);
-    at[..3]
+    let r = score(refs, t, rules, &played);
+    let same = |p: &PlayedNote, q: &Played| p.note == q.note && p.on_ns == q.on;
+    // 違う音高：弾いた音が、違う音高の組か、余分な音になる
+    let wrong_missed = wrong
         .iter()
-        .filter(|&&k| result.notes[k].pitch == PitchResult::Correct)
-        .count()
-        + usize::from(
-            result.notes[short].pitch == PitchResult::Correct
-                && result.notes[short].duration != DurationResult::Short,
-        )
+        .filter(|q| {
+            let paired = r.notes.iter().any(|n| {
+                n.pitch == PitchResult::WrongPitch && n.played.is_some_and(|p| same(&p, q))
+            });
+            !paired && !r.extras.iter().any(|p| same(p, q))
+        })
+        .count();
+    // 抜け：抜いた音そのものが、抜けとされる
+    let drop_missed = r.notes[dropped].pitch != PitchResult::Missed;
+    // 短すぎる音：弾いた音が、短いとされる
+    let short_missed = !r
+        .notes
+        .iter()
+        .any(|n| n.duration == DurationResult::Short && n.played.is_some_and(|p| same(&p, &short)));
+    Some(wrong_missed + usize::from(drop_missed) + usize::from(short_missed))
 }
 
 fn one_score(dir: &Path) -> PathBuf {
@@ -235,9 +267,9 @@ fn table(refs: &[SoundingNote], timing: Timing, rules: &Rules, limit: usize) {
         span_to_ns(&timing.tempo, rules.chord_spread) / MS,
     );
     println!(
-        "| 和音のずれ | 早遅 | 長さ | 音程 中央/最大 | 長さ 中央/最大 | タイミング 中央 | 上限を超えた回 | 不合格 | 見逃し/入れた誤り |"
+        "| 和音のずれ | 早遅 | 長さ | 誤検出の音 中央/最大 | 2% を超えた回 | タイミングの誤り 中央 | 不合格 | 見逃し/入れた誤り |"
     );
-    println!("|---|---|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|");
 
     let steady = |spread| Feel {
         spread: (spread, spread),
@@ -264,41 +296,46 @@ fn table(refs: &[SoundingNote], timing: Timing, rules: &Rules, limit: usize) {
         human(80, 50),
     ];
     for feel in feels {
-        let (mut pitch, mut length, mut time) = (Vec::new(), Vec::new(), Vec::new());
-        let (mut over, mut failed, mut missed) = (0, 0, 0);
+        let (mut wrong, mut time) = (Vec::new(), Vec::new());
+        let (mut over, mut failed, mut missed, mut inserted) = (0, 0, 0, 0);
         for seed in 0..RUNS {
-            let played = play(refs, &timing, feel, &mut Rng(seed));
-            let r = score(refs, timing, rules, &played);
-            let (p, d, t) = errors(&r);
-            over += u32::from((p + d) as usize > limit);
-            failed += u32::from(r.passed == Some(false));
-            pitch.push(p);
-            length.push(d);
-            time.push(t);
-            missed += missed_errors(refs, timing, rules, feel, seed);
+            let mut played = play(refs, &timing, feel, &mut Rng(seed));
+            if release_before_next(&mut played) {
+                let r = score(refs, timing, rules, &played);
+                let n = wrong_notes(&r);
+                over += u32::from(n > limit);
+                failed += u32::from(r.passed == Some(false));
+                wrong.push(n);
+                time.push(
+                    r.items
+                        .expect("正常に終わった回には点数がある")
+                        .timing
+                        .errors,
+                );
+            }
+            if let Some(n) = missed_errors(refs, timing, rules, feel, seed) {
+                missed += n;
+                inserted += 4;
+            }
         }
-        for v in [&mut pitch, &mut length, &mut time] {
-            v.sort_unstable();
-        }
-        let mid = pitch.len() / 2;
+        let runs = wrong.len();
+        assert!(runs > 0, "弾ける演奏が1つもない");
+        wrong.sort_unstable();
+        time.sort_unstable();
         println!(
-            "| {}〜{} ms | ±{} ms | {}〜{}% | {}/{} | {}/{} | {} | {over}/{RUNS} | {failed}/{RUNS} | {missed}/{} |",
+            "| {}〜{} ms | ±{} ms | {}〜{}% | {}/{} | {over}/{runs} | {} | {failed}/{runs} | {missed}/{inserted} |",
             feel.spread.0,
             feel.spread.1,
             feel.jitter,
             feel.length.0,
             feel.length.1,
-            pitch[mid],
-            pitch[pitch.len() - 1],
-            length[mid],
-            length[length.len() - 1],
-            time[mid],
-            RUNS * 4,
+            wrong[runs / 2],
+            wrong[runs - 1],
+            time[runs / 2],
         );
         if feel.spread.1 == 0 && feel.jitter == 0 {
-            // 道具そのものの確かめ：ずれがなければ誤り 0 で、入れた誤りは全部見つかる
-            assert_eq!((pitch[pitch.len() - 1], length[length.len() - 1]), (0, 0));
-            assert_eq!(missed, 0);
+            // 道具そのものの確かめ：ずれがなければ誤検出 0
+            assert_eq!(wrong[runs - 1], 0);
         }
     }
 }
