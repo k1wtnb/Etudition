@@ -58,7 +58,7 @@ INSTALLER = [
         "NSIS",
         "3.13",
         "zlib/libpng（圧縮の LZMA の部分は CPL 1.0。"
-        "ソースの入手先：https://sourceforge.net/projects/nsis/files/）",
+        "3.13 のソース：https://sourceforge.net/projects/nsis/files/NSIS%203/3.13/）",
     ),
     ("nsis_tauri_utils", "0.5.3", "MIT OR Apache-2.0"),
 ]
@@ -175,6 +175,17 @@ def installer_components() -> list[Component]:
             f"@tauri-apps/cli が {cli} になった。導入ファイルに入る部品の版とライセンスを確かめ、"
             "TAURI_CLI と INSTALLER を直す"
         )
+    makensis = NSIS_FOLDER / "makensis.exe"
+    if not makensis.is_file():
+        sys.exit(
+            f"{makensis} がない。先に tauri build を1回実行して NSIS を取得し、"
+            "表示を作ってから、もう一度 tauri build する"
+        )
+    found = subprocess.run(
+        [str(makensis), "-VERSION"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    if found != f"v{INSTALLER[0][1]}":
+        sys.exit(f"NSIS の版が {found}。INSTALLER の版とライセンスを確かめ直す")
     return [
         Component(
             "導入ファイル", name, version, lic, NSIS_FOLDER if name == "NSIS" else None
