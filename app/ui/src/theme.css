@@ -858,6 +858,11 @@ table.unsup code {
 .spanrow .btn {
   margin-left: 8px;
 }
+.bspan {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
 .bstep {
   display: inline-flex;
   align-items: center;
@@ -1926,7 +1931,13 @@ body {
   .mist {
     margin-top: 8px;
   }
+  /* 一覧が 2 行になっても下のボタンに重ねず、画面を縦に送れるようにする */
+  .res .body,
+  .res .mist {
+    min-height: auto;
+  }
   .res .mist .paper {
+    flex: 1 1 0px;
     min-height: 0;
   }
   .actions {

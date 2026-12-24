@@ -54,18 +54,16 @@ const to = $derived(session.range?.to ?? last);
         <div class="span">
           <div class="lbl">{T.range}</div>
           <div class="spanrow">
-            <span class="bstep">
+            <span class="bspan"><span class="bstep">
               <button type="button" class="rb" aria-label="範囲の始まりを前の小節にする" disabled={from <= 0} onclick={() => session.setRange(from - 1, to)}><Icon name="minus" cls="i14" /></button>
               <span class="num">{from + 1}</span>
               <button type="button" class="rb" aria-label="範囲の始まりを次の小節にする" disabled={from >= to} onclick={() => session.setRange(from + 1, to)}><Icon name="plus" cls="i14" /></button>
-            </span>
-            <span>{T.rangeFrom}</span>
-            <span class="bstep">
+            </span>{T.rangeFrom}</span>
+            <span class="bspan"><span class="bstep">
               <button type="button" class="rb" aria-label="範囲の終わりを前の小節にする" disabled={to <= from} onclick={() => session.setRange(from, to - 1)}><Icon name="minus" cls="i14" /></button>
               <span class="num">{to + 1}</span>
               <button type="button" class="rb" aria-label="範囲の終わりを次の小節にする" disabled={to >= last} onclick={() => session.setRange(from, to + 1)}><Icon name="plus" cls="i14" /></button>
-            </span>
-            <span>{T.rangeTo}</span>
+            </span>{T.rangeTo}</span>
             <button type="button" class="btn s sm" disabled={session.range === null} onclick={() => session.setRange(0, last)}>{T.wholeSong}</button>
           </div>
         </div>
