@@ -8,6 +8,8 @@
 - crate が実行ファイルに取り込む、crate ではない部品（`EMBEDDED`）。
   `webview2-com-sys` が MSVC で静的にリンクする、Microsoft の WebView2 SDK のローダー
   （`WebView2LoaderStatic`）。SDK の版は、crate の上流の生成ツールが取る版（同梱の DLL の版と同じ）。
+- 導入ファイルに入る部品（`INSTALLER`）。Tauri の CLI が取得する NSIS と `nsis_tauri_utils`。
+  NSIS の文は、Tauri の置き場所の `COPYING` を読む（作者の連絡先が入るため、リポジトリには写さない）。
 
 各部品のフォルダーにある LICENSE、COPYING、NOTICE などのファイルの中身を、そのまま並べる。
 部品の中にないときは `scripts/third_party_licenses/<名前>-<版>/` のファイルを使う（取った元はその README.md）。
@@ -24,6 +26,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -47,6 +50,19 @@ EMBEDDED = [
         "Microsoft の BSD 3 条項型の文（下に載せる）",
     ),
 ]
+# 導入ファイル（NSIS）に入る部品。版は、この版の Tauri の CLI が取得するもの。
+# CLI の版が変わったら、部品の版とライセンスの文を確かめ直す。
+TAURI_CLI = "2.12.6"
+INSTALLER = [
+    (
+        "NSIS",
+        "3.13",
+        "zlib/libpng（圧縮の LZMA の部分は CPL 1.0。"
+        "3.13 のソース：https://sourceforge.net/projects/nsis/files/NSIS%203/3.13/）",
+    ),
+    ("nsis_tauri_utils", "0.5.3", "MIT OR Apache-2.0"),
+]
+NSIS_FOLDER = Path(os.environ.get("LOCALAPPDATA", "")) / "tauri" / "NSIS"
 LICENSE_FILE = re.compile(r"^(LICEN[CS]E|COPYING|NOTICE|COPYRIGHT)", re.IGNORECASE)
 
 
@@ -150,6 +166,39 @@ def embedded_components(rust: list[Component]) -> list[Component]:
     return out
 
 
+def installer_components() -> list[Component]:
+    """導入ファイルに入る部品。Tauri の CLI の版が違えば止める。"""
+    package = json.loads((ROOT / "app/ui/package.json").read_text(encoding="utf-8"))
+    cli = package["devDependencies"]["@tauri-apps/cli"]
+    if cli != TAURI_CLI:
+        sys.exit(
+            f"@tauri-apps/cli が {cli} になった。導入ファイルに入る部品の版とライセンスを確かめ、"
+            "TAURI_CLI と INSTALLER を直す"
+        )
+    makensis = NSIS_FOLDER / "makensis.exe"
+    if not makensis.is_file() or not (NSIS_FOLDER / "COPYING").is_file():
+        sys.exit(
+            f"{NSIS_FOLDER} に makensis.exe か COPYING がない。このフォルダーがあれば"
+            "名前を変えて退避し、表示のファイルを空で置いて導入ファイルを1回作ると、"
+            "Tauri が NSIS を取得する。その後にやり直す"
+        )
+    found = subprocess.run(
+        [str(makensis), "-VERSION"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    if found != f"v{INSTALLER[0][1]}":
+        sys.exit(
+            f"NSIS の版が {found}（この版の Tauri が取得するのは {INSTALLER[0][1]}）。"
+            f"{NSIS_FOLDER} の名前を変えて退避し、表示のファイルを空で置いて"
+            "導入ファイルを1回作ると、取り直す。その後にやり直す"
+        )
+    return [
+        Component(
+            "導入ファイル", name, version, lic, NSIS_FOLDER if name == "NSIS" else None
+        )
+        for name, version, lic in INSTALLER
+    ]
+
+
 def read_texts(c: Component) -> None:
     """部品のフォルダーにあるライセンスのファイルを読む。なければ補いのフォルダーから読む。"""
     if c.folder is not None and c.folder.is_dir():
@@ -230,7 +279,10 @@ def main() -> int:
         return 2
     rust = rust_components()
     components = sorted(
-        rust + embedded_components(rust) + npm_components(),
+        rust
+        + embedded_components(rust)
+        + npm_components()
+        + installer_components(),
         key=lambda c: (c.kind, c.name.lower(), c.version),
     )
     for c in components:
