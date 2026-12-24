@@ -57,8 +57,8 @@ INSTALLER = [
     (
         "NSIS",
         "3.13",
-        "zlib/libpng（圧縮の LZMA の部分は CPL 1.0。"
-        "3.13 のソース：https://sourceforge.net/projects/nsis/files/NSIS%203/3.13/）",
+        "zlib/libpng（圧縮も zlib。下の文にある bzip2 と LZMA の部分は、"
+        "この導入ファイルには入っていない）",
     ),
     ("nsis_tauri_utils", "0.5.3", "MIT OR Apache-2.0"),
 ]
@@ -167,13 +167,21 @@ def embedded_components(rust: list[Component]) -> list[Component]:
 
 
 def installer_components() -> list[Component]:
-    """導入ファイルに入る部品。Tauri の CLI の版が違えば止める。"""
+    """導入ファイルに入る部品。Tauri の CLI の版か圧縮の設定が違えば止める。"""
     package = json.loads((ROOT / "app/ui/package.json").read_text(encoding="utf-8"))
     cli = package["devDependencies"]["@tauri-apps/cli"]
     if cli != TAURI_CLI:
         sys.exit(
             f"@tauri-apps/cli が {cli} になった。導入ファイルに入る部品の版とライセンスを確かめ、"
             "TAURI_CLI と INSTALLER を直す"
+        )
+    release = json.loads(
+        (ROOT / "app/src-tauri/tauri.release.conf.json").read_text(encoding="utf-8")
+    )
+    if release["bundle"]["windows"].get("nsis", {}).get("compression") != "zlib":
+        sys.exit(
+            "導入ファイルの圧縮が zlib ではない（既定の LZMA の部分は CPL 1.0 で、"
+            "許可したライセンスにない）。tauri.release.conf.json を直す"
         )
     makensis = NSIS_FOLDER / "makensis.exe"
     if not makensis.is_file() or not (NSIS_FOLDER / "COPYING").is_file():
