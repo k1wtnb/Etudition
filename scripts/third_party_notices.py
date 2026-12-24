@@ -176,10 +176,10 @@ def installer_components() -> list[Component]:
             "TAURI_CLI と INSTALLER を直す"
         )
     makensis = NSIS_FOLDER / "makensis.exe"
-    if not makensis.is_file():
+    if not makensis.is_file() or not (NSIS_FOLDER / "COPYING").is_file():
         sys.exit(
-            f"{makensis} がない。先に tauri build を1回実行して NSIS を取得し、"
-            "表示を作ってから、もう一度 tauri build する"
+            f"{NSIS_FOLDER} に makensis.exe か COPYING がない。表示のファイルを空で置いて"
+            "導入ファイルを1回作ると、Tauri が NSIS を取得する。その後にやり直す"
         )
     found = subprocess.run(
         [str(makensis), "-VERSION"], capture_output=True, text=True, check=True
