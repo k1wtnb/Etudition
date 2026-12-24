@@ -186,7 +186,11 @@ def installer_components() -> list[Component]:
         [str(makensis), "-VERSION"], capture_output=True, text=True, check=True
     ).stdout.strip()
     if found != f"v{INSTALLER[0][1]}":
-        sys.exit(f"NSIS の版が {found}。INSTALLER の版とライセンスを確かめ直す")
+        sys.exit(
+            f"NSIS の版が {found}（この版の Tauri が取得するのは {INSTALLER[0][1]}）。"
+            f"{NSIS_FOLDER} の名前を変えて退避し、表示のファイルを空で置いて"
+            "導入ファイルを1回作ると、取り直す。その後にやり直す"
+        )
     return [
         Component(
             "導入ファイル", name, version, lic, NSIS_FOLDER if name == "NSIS" else None
