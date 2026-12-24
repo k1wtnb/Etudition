@@ -37,8 +37,22 @@ import {
   STOP_STYLE,
   selectStyle,
 } from "./present";
+import {
+  type MeasureRange,
+  normalizeRange,
+  type RangeProblem,
+  rangeVisits,
+  type VisitRange,
+} from "./range";
 import { READY_SECONDS, ReadyTimer } from "./ready";
-import { type ReviewItem, readoutAt, reviewItems, stopVisit } from "./review";
+import {
+  type LowMeasure,
+  lowMeasures,
+  type ReviewItem,
+  readoutAt,
+  reviewItems,
+  stopVisit,
+} from "./review";
 import { Sheet, type SheetSummary } from "./sheet";
 import { CAT } from "./words";
 
@@ -85,6 +99,8 @@ class Session {
   bpm = $state(60);
   /** 楽譜に書かれたテンポ（拍の音符の数／分）。なければ null。 */
   markedBpm: number | null = $state(null);
+  /** 選んだ範囲（REQ-051）。全曲なら null。楽譜を開くと全曲に戻る。 */
+  range: MeasureRange | null = $state(null);
   running = $state(false);
   /** 練習を始める操作をしてから回が終わるまで（構える間を含む）。 */
   busy = $state(false);
@@ -112,9 +128,12 @@ class Session {
   selected = $state(0);
   /** 振り返りで楽譜に出している回。 */
   shownPass = $state(1);
-  /** 止まった位置から始めた回の始めた位置（REQ-116）。全曲の回は null。 */
+  /** 途中から始めた回（REQ-116、REQ-051）の弾く小節の列。`toVisit` は範囲の終わり（曲の終わりまでなら null）。全曲の回は null。 */
   runStart: {
     visit: number;
+    toVisit: number | null;
+    /** 止まった位置から始めた回か（範囲の頭から始めた回は false）。 */
+    fromStop: boolean;
     measureIndex: number;
     pass: number;
     q: number;
@@ -153,16 +172,9 @@ class Session {
     return qv(this.beat);
   }
 
-  /** 展開した曲の終わりの位置（四分音符の数）。最後の小節は、前の小節と同じ長さとみなす。 */
+  /** 展開した曲の終わりの位置（四分音符の数）。 */
   private get endQ(): number {
-    const ms = this.score?.measures ?? [];
-    const last = ms.at(-1);
-    if (!last) return 0;
-    const prev = ms.at(-2);
-    const len = prev
-      ? qv(last.start_quarters) - qv(prev.start_quarters)
-      : 4 * this.beatQ;
-    return qv(last.start_quarters) + len;
+    return this.score ? qv(this.score.end_quarters) : 0;
   }
 
   /** いちばん長い小節の長さ（前カウントは 1 小節。弱起でも全体の長さで数える）。 */
@@ -182,8 +194,59 @@ class Session {
     return (
       this.score !== null &&
       !this.busy &&
-      !(this.screen === "prep" && startBlocked(this.devices))
+      !(
+        this.screen === "prep" &&
+        (startBlocked(this.devices) || this.rangeError !== null)
+      )
     );
+  }
+
+  /** 選んだ範囲の、弾く小節の列。全曲なら null、選べない範囲ならその理由。 */
+  private get visits(): VisitRange | RangeProblem | null {
+    return this.score && this.range
+      ? rangeVisits(this.score, this.range)
+      : null;
+  }
+
+  /** 選んだ範囲で始められない理由。始められるときは null。 */
+  get rangeError(): RangeProblem | null {
+    const v = this.visits;
+    return typeof v === "string" ? v : null;
+  }
+
+  /** 範囲を選ぶ（元の小節の番号。0 始まり、両端を含む）。 */
+  setRange(from: number, to: number) {
+    if (this.score)
+      this.range = normalizeRange({ from, to }, this.score.measure_count);
+  }
+
+  /** 誤りの割合が大きい小節（点数の出た回だけ。REQ-050）。 */
+  get lows(): LowMeasure[] {
+    if (!this.score || !this.result || this.outcome?.kind !== "scored")
+      return [];
+    const ms = this.score.measures;
+    const next = ms[(this.runStart?.toVisit ?? ms.length) + 1];
+    return lowMeasures(this.score, this.result, this.items, {
+      from: this.runStart?.q ?? qv(ms[0].start_quarters),
+      to: next ? qv(next.start_quarters) : this.endQ,
+    });
+  }
+
+  /** その小節だけを範囲にして練習を始められるか（お手本の音があるか）。 */
+  canPractice(measureIndex: number): boolean {
+    return (
+      this.score !== null &&
+      typeof rangeVisits(this.score, {
+        from: measureIndex,
+        to: measureIndex,
+      }) !== "string"
+    );
+  }
+
+  /** その小節だけを範囲にして、準備の画面へ移る（一覧から。REQ-050）。 */
+  practiceMeasure(measureIndex: number) {
+    this.setRange(measureIndex, measureIndex);
+    this.toPrep();
   }
 
   /**
@@ -306,6 +369,7 @@ class Session {
     try {
       const score = await loadScore(p);
       this.score = score;
+      this.range = null;
       this.scorePath = p;
       this.title = titleOf(p);
       this.summary = await this.sheet.load(score);
@@ -454,10 +518,16 @@ class Session {
   /** 練習を始める（構える間を数えてから、前カウントへ。C6）。数えている間の重ね押しは何もしない。 */
   start(feedPath: string | null = null, fromVisit: number | null = null) {
     if (!this.score || this.busy) return;
-    const m = fromVisit === null ? undefined : this.score.measures[fromVisit];
+    // 範囲を選んでいれば、止まった位置から始める回も範囲の終わりまで（Q-61 の (3)）
+    const range = this.visits;
+    if (typeof range === "string") return;
+    const visit = fromVisit ?? range?.from ?? null;
+    const m = visit === null ? undefined : this.score.measures[visit];
     this.runStart = m
       ? {
-          visit: fromVisit as number,
+          visit: visit as number,
+          toVisit: range?.to ?? null,
+          fromStop: fromVisit !== null,
           measureIndex: m.measure_index,
           pass: m.pass,
           q: m.start_quarters.num / m.start_quarters.den,
@@ -499,9 +569,10 @@ class Session {
     const tempo = quarterTempo(this.bpm, this.beat);
     try {
       const from = this.runStart?.visit ?? null;
+      const to = this.runStart?.toVisit ?? null;
       if (this.feedPath !== null)
-        await feedMidiFile(this.feedPath.trim(), tempo, this.onEvent, from);
-      else await startPractice(tempo, this.onEvent, from);
+        await feedMidiFile(this.feedPath.trim(), tempo, this.onEvent, from, to);
+      else await startPractice(tempo, this.onEvent, from, to);
     } catch (e) {
       this.running = false;
       this.busy = false;

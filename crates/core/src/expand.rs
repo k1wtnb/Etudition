@@ -53,7 +53,16 @@ pub struct Expansion {
     pub issues: Vec<Issue>,
 }
 
-/// 止まった位置から始める回の始めた位置（仕様書 9 章、REQ-116、Q-54）。
+/// 範囲を指定した回の、終わりの小節（REQ-051）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RangeEnd {
+    /// 元の小節の文書の中の順番。
+    pub measure_index: usize,
+    /// その小節を弾くのが何回目か（1 始まり）。
+    pub pass: u32,
+}
+
+/// 途中から始める回（止まった位置から、または範囲を指定した回）の始めた位置（仕様書 9 章、REQ-116、REQ-051、Q-54）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StartPoint {
     /// 展開した後の小節の列の何番目から始めたか。
@@ -66,22 +75,43 @@ pub struct StartPoint {
     pub position: Quarters,
     /// 元のお手本で、採点の対象に残る最初の音の番号（これより前の音は、抜けた音にも分母にも入れない）。
     pub first_ref: usize,
+    /// 範囲を指定した回の終わりの小節。`None` は曲の終わりまで。
+    pub range_end: Option<RangeEnd>,
 }
 
 impl Expansion {
-    /// 展開した小節の `visit` 番目の頭から曲の終わりまでのお手本（止まった位置から始める回。REQ-116）。
-    /// お手本の並び（SR-01）は位置の順なので、残るのは列の後ろ側で、位置は元のまま。
-    /// `visit` が範囲の外のとき、その位置から後にお手本の音がないときは `None`。
-    pub fn from_visit(&self, visit: usize) -> Option<(Expansion, StartPoint)> {
+    /// 展開した小節の `visit` 番目の頭から、`last` 番目の小節の終わりまで（`None` は曲の終わりまで）のお手本
+    /// （止まった位置から始める回と、範囲を指定した回。REQ-116、REQ-051）。残すのは、始まりがこの間にある音で、
+    /// 終わりの小節から先へ伸びる音の長さは変えない。お手本の並び（SR-01）は位置の順なので、残るのは続いた一部分で、位置は元のまま。
+    /// `visit` か `last` が列の外のとき、`last` が `visit` より前のとき、その間にお手本の音がないときは `None`。
+    pub fn from_visit(&self, visit: usize, last: Option<usize>) -> Option<(Expansion, StartPoint)> {
         let m = self.measures.get(visit)?;
         let first_ref = self.sounding.partition_point(|n| n.start < m.start);
-        if first_ref == self.sounding.len() {
+        let (end_visit, range_end) = match last {
+            Some(l) => {
+                let e = self.measures.get(l).filter(|_| l >= visit)?;
+                let range_end = RangeEnd {
+                    measure_index: e.measure_index,
+                    pass: e.pass,
+                };
+                (l + 1, Some(range_end))
+            }
+            None => (self.measures.len(), None),
+        };
+        // 終わりの小節の次の小節の頭より前に始まる音まで
+        let end_ref = self
+            .measures
+            .get(end_visit)
+            .map_or(self.sounding.len(), |next| {
+                self.sounding.partition_point(|n| n.start < next.start)
+            });
+        if first_ref >= end_ref {
             return None;
         }
         Some((
             Expansion {
-                measures: self.measures[visit..].to_vec(),
-                sounding: self.sounding[first_ref..].to_vec(),
+                measures: self.measures[visit..end_visit].to_vec(),
+                sounding: self.sounding[first_ref..end_ref].to_vec(),
                 issues: self.issues.clone(),
             },
             StartPoint {
@@ -90,6 +120,7 @@ impl Expansion {
                 pass: m.pass,
                 position: m.start,
                 first_ref,
+                range_end,
             },
         ))
     }

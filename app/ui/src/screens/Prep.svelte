@@ -5,7 +5,7 @@ import { deviceRows } from "../lib/devices";
 import { beatSymbol } from "../lib/present";
 import { READY_SECONDS } from "../lib/ready";
 import { session } from "../lib/session.svelte";
-import { T } from "../lib/words";
+import { RANGE_ERROR, T } from "../lib/words";
 import Icon from "../parts/Icon.svelte";
 import Paper from "../parts/Paper.svelte";
 
@@ -17,6 +17,10 @@ onMount(() => session.watchDevices());
 const hasRepeat = $derived(
   (session.score?.measures.length ?? 0) > (session.score?.measure_count ?? 0),
 );
+// 範囲（REQ-051）。番号は 0 始まりで持ち、1 を足して示す
+const last = $derived(Math.max(0, (session.score?.measure_count ?? 1) - 1));
+const from = $derived(session.range?.from ?? 0);
+const to = $derived(session.range?.to ?? last);
 </script>
 
 <div class="tb">
@@ -47,8 +51,27 @@ const hasRepeat = $derived(
             <button type="button" class="btn s sm" disabled={session.bpm === session.markedBpm} onclick={() => session.setTempo(session.markedBpm ?? session.bpm)}>{T.resetTempo}</button>
           {/if}
         </div>
+        <div class="span">
+          <div class="lbl">{T.range}</div>
+          <div class="spanrow">
+            <span class="bspan"><span class="bstep">
+              <button type="button" class="rb" aria-label="範囲の始まりを前の小節にする" disabled={from <= 0} onclick={() => session.setRange(from - 1, to)}><Icon name="minus" cls="i14" /></button>
+              <span class="num">{from + 1}</span>
+              <button type="button" class="rb" aria-label="範囲の始まりを次の小節にする" disabled={from >= to} onclick={() => session.setRange(from + 1, to)}><Icon name="plus" cls="i14" /></button>
+            </span>{T.rangeFrom}</span>
+            <span class="bspan"><span class="bstep">
+              <button type="button" class="rb" aria-label="範囲の終わりを前の小節にする" disabled={to <= from} onclick={() => session.setRange(from, to - 1)}><Icon name="minus" cls="i14" /></button>
+              <span class="num">{to + 1}</span>
+              <button type="button" class="rb" aria-label="範囲の終わりを次の小節にする" disabled={to >= last} onclick={() => session.setRange(from, to + 1)}><Icon name="plus" cls="i14" /></button>
+            </span>{T.rangeTo}</span>
+            <button type="button" class="btn s sm" disabled={session.range === null} onclick={() => session.setRange(0, last)}>{T.wholeSong}</button>
+          </div>
+        </div>
       </div>
       <div class="start">
+        {#if session.rangeError !== null}
+          <div class="notice w"><Icon name="warn" cls="i18 ic" /><div><div class="nt">{RANGE_ERROR[session.rangeError].title}</div><div class="nd">{RANGE_ERROR[session.rangeError].detail}</div></div></div>
+        {/if}
         {#if session.notice?.kind === "stopped"}
           <div class="notice n"><Icon name="stop" cls="i18 ic" /><div><div class="nt">{T.stoppedTitle}</div><div class="nd">{T.stoppedDetail}</div></div></div>
         {:else if session.notice?.kind === "cannot"}

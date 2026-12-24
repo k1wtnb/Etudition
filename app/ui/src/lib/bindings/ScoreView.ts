@@ -34,6 +34,10 @@ export type ScoreView = {
    */
   measures: Array<MeasureVisitView>;
   /**
+   * 展開した曲の終わりの位置（最後に弾く小節の終わり）。
+   */
+  end_quarters: QuartersView;
+  /**
    * 楽譜に書かれた小節の数（弱起の小節を含む）。
    */
   measure_count: number;

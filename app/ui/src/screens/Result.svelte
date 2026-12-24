@@ -2,7 +2,16 @@
 // 結果の画面（ボードの 09〜11・13・14）：合否と項目ごとの合否（C7）、誤りの数と位置の帯（C11）、テンポ ±（C12）。
 import { bandRows, counts, stopPlace, stopVisit } from "../lib/review";
 import { session } from "../lib/session.svelte";
-import { failSentence, stalledSentence, startedSentence, T, WORD } from "../lib/words";
+import {
+  failSentence,
+  measureWord,
+  rangeSentence,
+  stalledSentence,
+  startedInRangeSentence,
+  startedSentence,
+  T,
+  WORD,
+} from "../lib/words";
 import Band from "../parts/Band.svelte";
 import Icon from "../parts/Icon.svelte";
 import Paper from "../parts/Paper.svelte";
@@ -27,7 +36,16 @@ const stop = $derived.by(() => {
 const failed = $derived(
   o?.kind === "scored" ? o.items.filter((i) => i.passed === false).map((i) => i.name) : [],
 );
-
+// 途中から始めた回の文（全曲の回と区別する。REQ-116、REQ-051）
+const partial = $derived.by(() => {
+  const s = session.runStart;
+  if (!s || !session.score) return null;
+  if (s.toVisit === null) return startedSentence(s.measureIndex, s.pass);
+  const to = session.score.measures[s.toVisit].measure_index;
+  return s.fromStop
+    ? startedInRangeSentence(s.measureIndex, s.pass, to)
+    : rangeSentence(s.measureIndex, to);
+});
 </script>
 
 <div class="tb">
@@ -44,7 +62,7 @@ const failed = $derived(
       <span class="vi neu"><Icon name="ban" cls="i28" /></span>
       <span class="vw">{T.invalid}</span>
       <div class="why">{o.reason}</div>
-      {#if session.runStart}<div class="todo">{startedSentence(session.runStart.measureIndex, session.runStart.pass)}</div>{/if}
+      {#if partial}<div class="todo">{partial}</div>{/if}
       <div class="todo">{o.advice}</div>
       {#if o.recordError !== null}<div class="todo">{T.noRecord}</div>{/if}
       <div class="acts">
@@ -68,7 +86,7 @@ const failed = $derived(
             <span class="vi neu"><Icon name="halt" cls="i28" /></span><span class="vw">{T.stalled}</span>
             {#if stop}<span class="vs">{stalledSentence(stop.measureIndex, stop.pass)}</span>{/if}
           {/if}
-          {#if session.runStart}<span class="vs">{startedSentence(session.runStart.measureIndex, session.runStart.pass)}</span>{/if}
+          {#if partial}<span class="vs">{partial}</span>{/if}
         </div>
         {#if o.kind === "scored"}
           <div class="scores">
@@ -90,6 +108,14 @@ const failed = $derived(
             <button type="button" class="btn s sm" disabled={session.items.length === 0} onclick={() => session.toReview(0)}>{T.review}<kbd>→</kbd></button>
           </div>
           {#if session.score}<Band {rows} measureCount={session.score.measure_count} {stop} from={session.runStart} />{/if}
+          {#if session.lows.length > 0}
+            <div class="lows">
+              <span class="ll">{T.lowMeasures}</span>
+              {#each session.lows as l}
+                <button type="button" class="low" disabled={!session.canPractice(l.measureIndex)} onclick={() => session.practiceMeasure(l.measureIndex)}><b>{measureWord(l.measureIndex)}</b><span>{l.errors} / {l.notes} 音</span><Icon name="chev" cls="i12" /></button>
+              {/each}
+            </div>
+          {/if}
           <Paper />
         </div>
       </div>
@@ -105,6 +131,7 @@ const failed = $derived(
         {#if session.startHereVisit !== null}
           <button type="button" class="btn s" onclick={() => session.startHere()}>{T.startHere}</button>
         {/if}
+        <button type="button" class="btn s" onclick={() => session.toPrep()}>{T.changeRange}</button>
         <span class="push"><button type="button" class="btn s" onclick={() => session.toOpen()}>{T.otherSong}</button></span>
       </div>
     </div>

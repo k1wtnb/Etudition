@@ -843,6 +843,51 @@ table.unsup code {
 .stempo .btn {
   margin-left: 8px;
 }
+.span {
+  margin-top: 24px;
+}
+.spanrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--t2);
+}
+.spanrow .btn {
+  margin-left: 8px;
+}
+.bspan {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.bstep {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 40px;
+  padding: 0 5px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--hl2);
+}
+.bstep .rb {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--s2);
+  color: var(--t1);
+}
+.bstep .num {
+  font: 600 18px var(--num);
+  color: var(--t1);
+  font-variant-numeric: tabular-nums;
+  min-width: 32px;
+  text-align: center;
+}
 .devs {
   border-radius: 12px;
   background: var(--s1);
@@ -1116,7 +1161,7 @@ table.unsup code {
 /* ---------- 09 - 14 ---------- */
 .res {
   height: 100%;
-  padding: 20px 32px 0;
+  padding: 16px 32px 0;
   display: flex;
   flex-direction: column;
 }
@@ -1162,13 +1207,13 @@ table.unsup code {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 12px;
-  margin-top: 16px;
+  margin-top: 12px;
 }
 .sc {
   position: relative;
   background: var(--s1);
   border-radius: 14px;
-  padding: 16px 20px;
+  padding: 12px 20px;
   box-shadow: inset 0 0 0 1px var(--cardl);
 }
 .sc .h {
@@ -1195,7 +1240,7 @@ table.unsup code {
 }
 .sc .v {
   font: 600 40px / 1.15 var(--num);
-  margin-top: 8px;
+  margin-top: 4px;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
 }
@@ -1226,7 +1271,7 @@ table.unsup code {
   bottom: 12px;
 }
 .mist {
-  margin-top: 16px;
+  margin-top: 12px;
 }
 .mhead {
   display: flex;
@@ -1249,12 +1294,43 @@ table.unsup code {
 .mist .band {
   margin-bottom: 8px;
 }
+.lows {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+.lows .ll {
+  color: var(--t2);
+  margin-right: 4px;
+}
+.low {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--s2);
+  color: var(--t1);
+  font-size: 13px;
+}
+.low b {
+  font-weight: 600;
+}
+.low span {
+  color: var(--t2);
+  font-variant-numeric: tabular-nums;
+}
 .actions {
   display: flex;
   align-items: center;
   gap: 12px;
   margin-top: auto;
-  padding: 16px 0 20px;
+  padding: 12px 0 16px;
 }
 .actions .push {
   margin-left: auto;
@@ -1297,7 +1373,7 @@ table.unsup code {
   gap: 12px;
   padding: 10px 16px;
   border-radius: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
   background: var(--warnbg);
   box-shadow: inset 0 0 0 1px var(--warnl);
   font-size: 14px;
@@ -1652,6 +1728,7 @@ body {
 }
 .btn:disabled,
 .round:disabled,
+.low:disabled,
 .rb:disabled {
   opacity: 0.45;
 }
@@ -1854,7 +1931,13 @@ body {
   .mist {
     margin-top: 8px;
   }
+  /* 一覧が 2 行になっても下のボタンに重ねず、画面を縦に送れるようにする */
+  .res .body,
+  .res .mist {
+    min-height: auto;
+  }
   .res .mist .paper {
+    flex: 1 1 0px;
     min-height: 0;
   }
   .actions {

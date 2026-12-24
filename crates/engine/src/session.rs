@@ -50,8 +50,8 @@ pub struct PracticeSetup {
     pub record_dir: PathBuf,
     /// 採点規則（版と値。v1 は楽譜の拍から作る）。
     pub rules: Rules,
-    /// 止まった位置から始める回の始めた位置（REQ-116）。`None` は全曲の回。
-    /// `Some` のとき、`expansion` は [`Expansion::from_visit`] で作った後ろ側で、`timing` は前カウントの終わりがその位置に
+    /// 途中から始める回（REQ-116、REQ-051）の始めた位置。`None` は全曲の回。
+    /// `Some` のとき、`expansion` は [`Expansion::from_visit`] で作った一部分で、`timing` は前カウントの終わりがその位置に
     /// 当たるもの。画面と結果に渡す `ref_index` は、元のお手本の番号に直す（`first_ref` を足す）。
     pub start: Option<StartPoint>,
 }
@@ -539,6 +539,14 @@ impl OpenSession {
                 measure_index: p.measure_index,
                 pass: p.pass,
             }),
+            range_end: self
+                .setup
+                .start
+                .and_then(|p| p.range_end)
+                .map(|e| StartRecord {
+                    measure_index: e.measure_index,
+                    pass: e.pass,
+                }),
             correction_ns: c,
             events: raw
                 .iter()

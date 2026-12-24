@@ -6,6 +6,7 @@ import {
   bandRows,
   beatWord,
   counts,
+  lowMeasures,
   placeWord,
   readoutAt,
   reviewItems,
@@ -70,6 +71,7 @@ const score: ScoreView = {
     { measure_index: 1, pass: 1, start_quarters: qv(4) },
     { measure_index: 1, pass: 2, start_quarters: qv(8) },
   ],
+  end_quarters: qv(12),
   measure_count: 2,
 };
 
@@ -191,5 +193,97 @@ describe("位置の帯と今の位置", () => {
     expect(stopVisit(score, 1)).toBe(1);
     expect(stopVisit(score, 0)).toBe(0);
     expect(stopVisit(score, null)).toBeNull();
+  });
+});
+
+describe("誤りの割合が大きい小節（REQ-050、RP-05）", () => {
+  const items = reviewItems(score, result, { ns: 4e9 }, { num: 60, den: 1 });
+  const all = { from: 0, to: 12 };
+
+  it("2 回弾く小節は回を合わせ、余分な音を足す。タイミングだけの誤りは数えない", () => {
+    expect(lowMeasures(score, result, items, all)).toEqual([
+      { measureIndex: 1, errors: 3, notes: 2 },
+    ]);
+  });
+
+  it("遅くて短い音は、音の長さの誤りとして 1 回だけ数える", () => {
+    const r = {
+      ...result,
+      notes: [note(0, { timing: "late", duration: "short" })],
+      extras: [],
+    };
+    const its = reviewItems(score, r, { ns: 4e9 }, { num: 60, den: 1 });
+    expect(its[0].kind).toBe("late");
+    expect(lowMeasures(score, r, its, all)).toEqual([
+      { measureIndex: 0, errors: 1, notes: 1 },
+    ]);
+  });
+
+  it("弾いた小節の外の余分な音は数えない。誤りがなければ空", () => {
+    const r = { ...result, notes: [note(1, {})] };
+    const its = reviewItems(score, r, { ns: 4e9 }, { num: 60, den: 1 });
+    expect(its.map((i) => i.kind)).toEqual(["extra"]);
+    // 余分な音は位置 9.5。範囲が 2 小節目の 1 回目（4〜8）のとき、曲がその前に終わるとき、後から始まるとき
+    expect(lowMeasures(score, r, its, { from: 4, to: 8 })).toEqual([]);
+    expect(lowMeasures(score, r, its, { from: 0, to: 9.5 })).toEqual([]);
+    expect(lowMeasures(score, r, its, { from: 10, to: 12 })).toEqual([]);
+  });
+
+  it("割合、誤りの数、楽譜の順に並べ、5 つまで。音のない小節は 0 音のまま、1 音とみなして並べる", () => {
+    // 小節ごとの（誤り、音の数）：1〜7 小節目。3 小節目は余分な音だけ
+    const plan = [
+      [1, 4],
+      [2, 4],
+      [1, 0],
+      [1, 2],
+      [0, 3],
+      [2, 4],
+      [1, 5],
+    ];
+    const s: ScoreView = {
+      ...score,
+      written: plan.map((_, m) => ({
+        ...score.written[0],
+        id: `m${m}`,
+        measure_index: m,
+      })),
+      notes: plan.flatMap(([, n], m) =>
+        Array.from({ length: n }, () => ({
+          ...score.notes[0],
+          written: [{ id: `m${m}`, pass: 1 }],
+        })),
+      ),
+      measures: plan.map((_, m) => ({
+        measure_index: m,
+        pass: 1,
+        start_quarters: qv(4 * m),
+      })),
+    };
+    let ref = 0;
+    const notes = plan.flatMap(([e, n]) =>
+      Array.from({ length: n }, (_, i) =>
+        note(ref++, i < e ? { pitch: "missed" as const } : {}),
+      ),
+    );
+    // 位置 9（3 小節目）に余分な音
+    const r = {
+      ...result,
+      notes,
+      extras: [{ note: 64, on: { ns: 13e9 }, off: { ns: 14e9 } }],
+    };
+    const its = reviewItems(s, r, { ns: 4e9 }, { num: 60, den: 1 });
+    expect(
+      lowMeasures(s, r, its, { from: 0, to: 28 }).map((l) => [
+        l.measureIndex + 1,
+        l.errors,
+        l.notes,
+      ]),
+    ).toEqual([
+      [3, 1, 0],
+      [2, 2, 4],
+      [6, 2, 4],
+      [4, 1, 2],
+      [1, 1, 4],
+    ]);
   });
 });
