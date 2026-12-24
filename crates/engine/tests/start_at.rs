@@ -447,7 +447,7 @@ fn range_edges_follow_the_rules() {
     };
     let score = |events: &[PerfEvent]| {
         let input = RunInput {
-            reference: &e.sounding,
+            reference: &rest.sounding,
             events,
             timing,
             rules: &RULES_V0,

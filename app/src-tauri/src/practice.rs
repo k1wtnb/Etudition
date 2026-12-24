@@ -76,7 +76,7 @@ pub fn load(bytes: Vec<u8>) -> Result<(Loaded, ScoreView), LoadErrorView> {
         &loaded.score.notes,
         &expansion.sounding,
         &expansion.measures,
-        loaded.score.measures.len(),
+        &loaded.score.measures,
         meter.beat(),
         loaded.score.marked_tempo,
     )

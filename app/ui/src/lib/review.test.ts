@@ -71,6 +71,7 @@ const score: ScoreView = {
     { measure_index: 1, pass: 1, start_quarters: qv(4) },
     { measure_index: 1, pass: 2, start_quarters: qv(8) },
   ],
+  end_quarters: qv(12),
   measure_count: 2,
 };
 

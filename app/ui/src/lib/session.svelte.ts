@@ -172,16 +172,9 @@ class Session {
     return qv(this.beat);
   }
 
-  /** 展開した曲の終わりの位置（四分音符の数）。最後の小節は、前の小節と同じ長さとみなす。 */
+  /** 展開した曲の終わりの位置（四分音符の数）。 */
   private get endQ(): number {
-    const ms = this.score?.measures ?? [];
-    const last = ms.at(-1);
-    if (!last) return 0;
-    const prev = ms.at(-2);
-    const len = prev
-      ? qv(last.start_quarters) - qv(prev.start_quarters)
-      : 4 * this.beatQ;
-    return qv(last.start_quarters) + len;
+    return this.score ? qv(this.score.end_quarters) : 0;
   }
 
   /** いちばん長い小節の長さ（前カウントは 1 小節。弱起でも全体の長さで数える）。 */

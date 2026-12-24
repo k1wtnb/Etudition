@@ -29,6 +29,7 @@ function scoreOf(order: number[], rests: number[] = []): ScoreView {
     beat: { num: 1, den: 1 },
     marked_tempo: null,
     measures,
+    end_quarters: { num: 4 * order.length, den: 1 },
     measure_count: Math.max(...order),
   };
 }

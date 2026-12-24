@@ -5,7 +5,7 @@
 use etudition_core::expand::{ExpandedMeasure, SoundingNote};
 use etudition_core::perf::PlayedNote;
 use etudition_core::quarters::Quarters;
-use etudition_core::score::{Issue, WrittenNote};
+use etudition_core::score::{Issue, Measure, WrittenNote};
 use etudition_core::scoring::{
     DurationResult, EndKind, ItemScore, NoteMark, PitchResult, RunResult, TimingResult,
 };
@@ -118,6 +118,8 @@ pub struct ScoreView {
     pub marked_tempo: Option<TempoView>,
     /// 展開した後の小節の列（弾く順）。
     pub measures: Vec<MeasureVisitView>,
+    /// 展開した曲の終わりの位置（最後に弾く小節の終わり）。
+    pub end_quarters: QuartersView,
     /// 楽譜に書かれた小節の数（弱起の小節を含む）。
     pub measure_count: u32,
 }
@@ -129,10 +131,13 @@ impl ScoreView {
         written: &[WrittenNote],
         sounding: &[SoundingNote],
         measures: &[ExpandedMeasure],
-        measure_count: usize,
+        score_measures: &[Measure],
         beat: Quarters,
         marked_tempo: Option<Tempo>,
     ) -> Result<ScoreView, String> {
+        let end = measures.last().map_or(Quarters::ZERO, |m| {
+            m.start + score_measures[m.measure_index].length
+        });
         let measures = measures
             .iter()
             .map(|m| {
@@ -187,7 +192,8 @@ impl ScoreView {
                 den: t.den(),
             }),
             measures,
-            measure_count: count(measure_count),
+            end_quarters: quarters(end)?,
+            measure_count: count(score_measures.len()),
         })
     }
 }
@@ -723,23 +729,29 @@ mod tests {
     /// 画面は、書かれた音符の中身で OSMD の音符を探し、お手本の音の位置でカーソルを進める（1a-7）。
     #[test]
     fn score_view_has_written_notes_and_positions() {
-        let loaded = etudition_core::score::read_score(include_bytes!(
+        let mut loaded = etudition_core::score::read_score(include_bytes!(
             "../../../fixtures/s1/07-pickup.musicxml"
         ))
         .unwrap();
+        loaded.score.measures.last_mut().unwrap().length = Quarters::new(2, 1);
         let e = etudition_core::expand::expand(&loaded.score);
         let v = ScoreView::new(
             String::new(),
             &loaded.score.notes,
             &e.sounding,
             &e.measures,
-            loaded.score.measures.len(),
+            &loaded.score.measures,
             Quarters::new(1, 1),
             Tempo::new(135, 2),
         )
         .unwrap();
         assert_eq!(v.measure_count, 3);
         assert_eq!(v.measures.len(), e.measures.len());
+        // 終わりの位置は、最後の小節の実際の長さ（ここでは 2 拍に縮めた）で決まる
+        assert_eq!(
+            v.end_quarters,
+            quarters(e.measures.last().unwrap().start + Quarters::new(2, 1)).unwrap()
+        );
         assert_eq!(v.measures[0].pass, 1);
         assert_eq!(v.marked_tempo, Some(TempoView { num: 135, den: 2 }));
         assert_eq!(v.written.len(), loaded.score.notes.len());
