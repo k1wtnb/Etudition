@@ -178,8 +178,9 @@ def installer_components() -> list[Component]:
     makensis = NSIS_FOLDER / "makensis.exe"
     if not makensis.is_file() or not (NSIS_FOLDER / "COPYING").is_file():
         sys.exit(
-            f"{NSIS_FOLDER} に makensis.exe か COPYING がない。表示のファイルを空で置いて"
-            "導入ファイルを1回作ると、Tauri が NSIS を取得する。その後にやり直す"
+            f"{NSIS_FOLDER} に makensis.exe か COPYING がない。このフォルダーがあれば"
+            "名前を変えて退避し、表示のファイルを空で置いて導入ファイルを1回作ると、"
+            "Tauri が NSIS を取得する。その後にやり直す"
         )
     found = subprocess.run(
         [str(makensis), "-VERSION"], capture_output=True, text=True, check=True
