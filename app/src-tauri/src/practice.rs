@@ -12,8 +12,6 @@ use etudition_core::meter::Meter;
 use etudition_core::quarters::Quarters;
 use etudition_core::rules::{Rules, rules_v1};
 use etudition_core::score::read_score;
-#[cfg(feature = "dev-feed")]
-use etudition_core::timing::position_to_ns;
 use etudition_core::timing::{Tempo, Timing, span_to_ns};
 use etudition_engine::click::AudioOut;
 use etudition_engine::input::{MidiInput, StartError};
@@ -303,13 +301,6 @@ pub fn feed_midi_file<R: Runtime>(
         .map_err(|e| e.to_string())?;
     if let Some((tail, _)) = start.as_ref() {
         input = input.restarting(tail, &timing, rules_of(&loaded).match_window);
-    }
-    // 範囲を指定した回は、範囲の次の小節の頭から後に始まる音も捨てる（範囲だけを弾いた演奏にする）
-    let next = to_visit
-        .and_then(|v| usize::try_from(v).ok())
-        .and_then(|v| loaded.expansion.measures.get(v + 1));
-    if let Some(next) = next {
-        input = input.without_starts_from(position_to_ns(&timing, next.start));
     }
     let root = state.record_root_or(|| app.path().app_data_dir().map_err(|e| e.to_string()))?;
     let stop = begin(&state)?;

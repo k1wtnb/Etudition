@@ -196,17 +196,6 @@ impl FileInput {
         self.starting_at(cut)
     }
 
-    /// 範囲を指定した回の流し込み（REQ-051）：時刻 `at_ns` 以後のノートオンを捨てる（範囲だけを弾いた演奏にする）。
-    /// 範囲の最後の音を離す時刻と、次の小節の音の始まりが同じだと、今の規則では余分な音になるため。
-    #[must_use]
-    pub fn without_starts_from(mut self, at_ns: i64) -> FileInput {
-        self.msgs.retain(|m| {
-            !matches!(m, InputMsg::Midi(r)
-                if r.at_ns >= at_ns && r.bytes[0] & 0xF0 == 0x90 && r.bytes[2] > 0)
-        });
-        self
-    }
-
     /// 試験用：送るメッセージの列。
     pub fn messages(&self) -> &[InputMsg] {
         &self.msgs

@@ -231,9 +231,11 @@ class Session {
   get lows(): LowMeasure[] {
     if (!this.score || !this.result || this.outcome?.kind !== "scored")
       return [];
+    const ms = this.score.measures;
+    const next = ms[(this.runStart?.toVisit ?? ms.length) + 1];
     return lowMeasures(this.score, this.result, this.items, {
-      from: this.runStart?.visit ?? 0,
-      to: this.runStart?.toVisit ?? this.score.measures.length - 1,
+      from: this.runStart?.q ?? qv(ms[0].start_quarters),
+      to: next ? qv(next.start_quarters) : this.endQ,
     });
   }
 

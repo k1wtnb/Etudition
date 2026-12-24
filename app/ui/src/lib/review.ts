@@ -207,7 +207,7 @@ const LOW_MAX = 5;
 /**
  * 誤りの割合（誤りの数 ÷ お手本の音の数）が大きい小節（REQ-050、Q-60）。楽譜の小節ごとに、弾いた回を合わせて数える。
  * 誤りは、音程か音の長さを誤ったお手本の音（1 音は 1 回）と、余分な音。タイミングは入れない（Q-31 と合わせて決める）。
- * `played` は弾いた小節の列の範囲（両端を含む）で、その外の余分な音は数えない。
+ * `played` は弾いた範囲の始まりと終わりの位置（四分音符の数。終わりは含まない）で、その外の余分な音は数えない。
  */
 export function lowMeasures(
   score: ScoreView,
@@ -235,14 +235,9 @@ export function lowMeasures(
     )
       r.errors += 1;
   }
-  const visits = score.measures.slice(played.from, played.to + 1);
   for (const it of items) {
     if (it.kind !== "extra") continue;
-    if (
-      visits.some(
-        (v) => v.measure_index === it.measureIndex && v.pass === it.pass,
-      )
-    )
+    if (it.at >= played.from - 1e-9 && it.at < played.to - 1e-9)
       row(it.measureIndex).errors += 1;
   }
   const rate = (r: LowMeasure) => r.errors / Math.max(1, r.notes);

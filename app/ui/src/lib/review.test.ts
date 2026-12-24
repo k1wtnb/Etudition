@@ -197,7 +197,7 @@ describe("位置の帯と今の位置", () => {
 
 describe("誤りの割合が大きい小節（REQ-050、RP-05）", () => {
   const items = reviewItems(score, result, { ns: 4e9 }, { num: 60, den: 1 });
-  const all = { from: 0, to: 2 };
+  const all = { from: 0, to: 12 };
 
   it("2 回弾く小節は回を合わせ、余分な音を足す。タイミングだけの誤りは数えない", () => {
     expect(lowMeasures(score, result, items, all)).toEqual([
@@ -222,7 +222,10 @@ describe("誤りの割合が大きい小節（REQ-050、RP-05）", () => {
     const r = { ...result, notes: [note(1, {})] };
     const its = reviewItems(score, r, { ns: 4e9 }, { num: 60, den: 1 });
     expect(its.map((i) => i.kind)).toEqual(["extra"]);
-    expect(lowMeasures(score, r, its, { from: 1, to: 1 })).toEqual([]);
+    // 余分な音は位置 9.5。範囲が 2 小節目の 1 回目（4〜8）のとき、曲がその前に終わるとき、後から始まるとき
+    expect(lowMeasures(score, r, its, { from: 4, to: 8 })).toEqual([]);
+    expect(lowMeasures(score, r, its, { from: 0, to: 9.5 })).toEqual([]);
+    expect(lowMeasures(score, r, its, { from: 10, to: 12 })).toEqual([]);
   });
 
   it("割合、誤りの数、楽譜の順に並べ、5 つまで。音のない小節は 0 音のまま、1 音とみなして並べる", () => {
@@ -269,7 +272,7 @@ describe("誤りの割合が大きい小節（REQ-050、RP-05）", () => {
     };
     const its = reviewItems(s, r, { ns: 4e9 }, { num: 60, den: 1 });
     expect(
-      lowMeasures(s, r, its, { from: 0, to: 6 }).map((l) => [
+      lowMeasures(s, r, its, { from: 0, to: 28 }).map((l) => [
         l.measureIndex + 1,
         l.errors,
         l.notes,

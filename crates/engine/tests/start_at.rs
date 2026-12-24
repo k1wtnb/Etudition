@@ -151,12 +151,14 @@ fn run_to(
         origin_ns: t.origin_ns - 2 * span_to_ns(&t.tempo, Quarters::new(1, 1)),
         ..t
     };
-    let mut input = FileInput::new(&as_written_midi(&full, shift), &full, &t_file).unwrap();
+    // 範囲を指定した回は、範囲の終わりまでに始まる音だけを弾く
+    let mut played = full.clone();
+    if let Some(next) = last.and_then(|l| full.measures.get(l + 1)) {
+        played.sounding.retain(|n| n.start < next.start);
+    }
+    let mut input = FileInput::new(&as_written_midi(&played, shift), &full, &t_file).unwrap();
     if point.is_some() {
         input = input.restarting(&expansion, &t, RULES_V0.match_window);
-    }
-    if let Some(next) = last.and_then(|l| full.measures.get(l + 1)) {
-        input = input.without_starts_from(position_to_ns(&t, next.start));
     }
     let setup = PracticeSetup {
         expansion,
@@ -292,6 +294,7 @@ fn whole_song_record_keeps_its_form() {
         r.json.get("start").is_none(),
         "全曲の回は始めた位置を書かない（それまでの記録と同じ形）"
     );
+    assert!(r.json.get("range_end").is_none());
     let t = timing_from(meter, Quarters::ZERO);
     assert_eq!(r.json["count_in_end_ns"], t.origin_ns);
     let _ = std::fs::remove_dir_all(&dir);
@@ -421,6 +424,9 @@ fn range_edges_follow_the_rules() {
     let (e, p) = full.from_visit(1, Some(1)).unwrap();
     assert_eq!(p.first_ref, 1);
     assert_eq!(e.sounding, vec![note(62, 5, 6)]);
+    // 終わりが休符の範囲（2〜3 小節目。12 拍目まで）も、最後の音を離した 11 拍目で終わる
+    let (rest, _) = full.from_visit(1, Some(2)).unwrap();
+    assert_eq!(rest.sounding, e.sounding);
 
     let timing = Timing {
         tempo: Tempo::new(60, 1).unwrap(),
