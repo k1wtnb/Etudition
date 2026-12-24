@@ -12,6 +12,8 @@ use etudition_core::meter::Meter;
 use etudition_core::quarters::Quarters;
 use etudition_core::rules::{Rules, rules_v1};
 use etudition_core::score::read_score;
+#[cfg(feature = "dev-feed")]
+use etudition_core::timing::position_to_ns;
 use etudition_core::timing::{Tempo, Timing, span_to_ns};
 use etudition_engine::click::AudioOut;
 use etudition_engine::input::{MidiInput, StartError};
@@ -106,17 +108,22 @@ pub fn timing_of(tempo: TempoView, loaded: &Loaded, from: Quarters) -> Result<Ti
     })
 }
 
-/// 止まった位置から始める回のお手本と始めた位置（REQ-116）。`from_visit` は展開した小節の列の番号。
-/// 指定がないときは全曲の回（最初の小節 `Some(0)` を指定したときも、始めた位置として記録する）。範囲の外、その位置から後に音がないときは誤り。
+/// 途中から始める回のお手本と始めた位置（REQ-116）。`from_visit` と `to_visit` は展開した小節の列の番号で、
+/// `to_visit` は範囲を指定した回の最後の小節（REQ-051。なければ曲の終わりまで）。
+/// どちらも指定がないときは全曲の回（最初の小節 `Some(0)` を指定したときも、始めた位置として記録する）。
+/// 列の外、逆順、その間に音がないとき、終わりだけを指定したときは誤り。
 pub fn start_of(
     loaded: &Loaded,
     from_visit: Option<u32>,
+    to_visit: Option<u32>,
 ) -> Result<Option<(Expansion, StartPoint)>, String> {
-    match from_visit.map(|v| usize::try_from(v).unwrap_or(usize::MAX)) {
-        None => Ok(None),
-        Some(v) => loaded
+    let index = |v: u32| usize::try_from(v).unwrap_or(usize::MAX);
+    match (from_visit.map(index), to_visit.map(index)) {
+        (None, None) => Ok(None),
+        (None, Some(_)) => Err("範囲の始まりがない".into()),
+        (Some(v), last) => loaded
             .expansion
-            .from_visit(v)
+            .from_visit(v, last)
             .map(Some)
             .ok_or_else(|| "その位置から始められない（小節がない、または音がない）".into()),
     }
@@ -221,16 +228,18 @@ pub fn load_score(
 /// 練習を始める（1a-8）：MIDI 機器（midir）と音声の出力（cpal のクリック）を開き、時計で進める（`RunMode::Live`）。
 /// 機器がなければ始めず、理由を返す（REQ-103、REQ-107、10-1 の最後の行。ファイルは作らない）。
 /// `from_visit` は止まった位置から始める回の、展開した小節の列の番号（REQ-116。B0 の5章の引数に足した）。
+/// `to_visit` は範囲を指定した回の、最後の小節の番号（REQ-051）。
 #[tauri::command]
 pub fn start_practice<R: Runtime>(
     tempo: TempoView,
     from_visit: Option<u32>,
+    to_visit: Option<u32>,
     events: Channel<LiveEvent>,
     app: AppHandle<R>,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), String> {
     let loaded = lock(&state.loaded)?.clone().ok_or("先に楽譜を読む")?;
-    let start = start_of(&loaded, from_visit)?;
+    let start = start_of(&loaded, from_visit, to_visit)?;
     let timing = timing_of(tempo, &loaded, from_position(start.as_ref()))?;
     let root = state.record_root_or(|| app.path().app_data_dir().map_err(|e| e.to_string()))?;
     let stop = begin(&state)?;
@@ -278,12 +287,13 @@ pub fn feed_midi_file<R: Runtime>(
     path: String,
     tempo: TempoView,
     from_visit: Option<u32>,
+    to_visit: Option<u32>,
     events: Channel<LiveEvent>,
     app: AppHandle<R>,
     state: tauri::State<'_, AppState>,
 ) -> Result<(), String> {
     let loaded = lock(&state.loaded)?.clone().ok_or("先に楽譜を読む")?;
-    let start = start_of(&loaded, from_visit)?;
+    let start = start_of(&loaded, from_visit, to_visit)?;
     let from = from_position(start.as_ref());
     let timing = timing_of(tempo, &loaded, from)?;
     let midi = std::fs::read(&path).map_err(|e| format!("{path} を開けない: {e}"))?;
@@ -293,6 +303,13 @@ pub fn feed_midi_file<R: Runtime>(
         .map_err(|e| e.to_string())?;
     if let Some((tail, _)) = start.as_ref() {
         input = input.restarting(tail, &timing, rules_of(&loaded).match_window);
+    }
+    // 範囲を指定した回は、範囲の次の小節の頭から後に始まる音も捨てる（範囲だけを弾いた演奏にする）
+    let next = to_visit
+        .and_then(|v| usize::try_from(v).ok())
+        .and_then(|v| loaded.expansion.measures.get(v + 1));
+    if let Some(next) = next {
+        input = input.without_starts_from(position_to_ns(&timing, next.start));
     }
     let root = state.record_root_or(|| app.path().app_data_dir().map_err(|e| e.to_string()))?;
     let stop = begin(&state)?;
@@ -393,6 +410,18 @@ mod tests {
         assert!(invoke(&w, "stop_practice", serde_json::json!({})).is_ok());
     }
 
+    /// 範囲を指定した回の始まりと終わり（REQ-051）：作れない指定は誤りにして、回を始めない。
+    #[test]
+    fn start_of_checks_the_range() {
+        let (loaded, _) = load(T1.to_vec()).unwrap();
+        assert!(start_of(&loaded, None, None).unwrap().is_none());
+        assert!(start_of(&loaded, None, Some(0)).is_err());
+        assert!(start_of(&loaded, Some(1), Some(0)).is_err());
+        assert!(start_of(&loaded, Some(0), Some(u32::MAX)).is_err());
+        let (_, p) = start_of(&loaded, Some(0), Some(0)).unwrap().unwrap();
+        assert!(p.range_end.is_some());
+    }
+
     /// 1a-8：実際の練習は、楽譜を読んでから始める。MIDI 機器がなければ始めず（AC-43。REQ-103）、回の印を外す。
     /// 機器がない側だけを確かめる。機器がないと分かっている Dev Container（Linux）だけで動かす
     /// （F767 をつないだ Windows では前提が崩れるため。Astra の監査）
@@ -411,14 +440,28 @@ mod tests {
             .unwrap();
         let channel = || Channel::<LiveEvent>::new(|_| Ok(()));
         let tempo = TempoView { num: 60, den: 1 };
-        let err = start_practice(tempo, None, channel(), app.handle().clone(), app.state())
-            .expect_err("楽譜がないので始めない");
+        let err = start_practice(
+            tempo,
+            None,
+            None,
+            channel(),
+            app.handle().clone(),
+            app.state(),
+        )
+        .expect_err("楽譜がないので始めない");
         assert!(err.contains("先に楽譜を読む"), "{err}");
         let score = base.join("t1.musicxml");
         std::fs::write(&score, T1).unwrap();
         load_score(score.display().to_string(), app.state()).unwrap();
-        let err = start_practice(tempo, None, channel(), app.handle().clone(), app.state())
-            .expect_err("MIDI 機器がないので始めない");
+        let err = start_practice(
+            tempo,
+            None,
+            None,
+            channel(),
+            app.handle().clone(),
+            app.state(),
+        )
+        .expect_err("MIDI 機器がないので始めない");
         assert!(err.contains("MIDI 機器がない"), "{err}");
         assert!(app.state::<AppState>().running.lock().unwrap().is_none());
         // 記録のフォルダは作らない
@@ -574,6 +617,7 @@ mod tests {
             mid.display().to_string(),
             tempo,
             None,
+            None,
             channel,
             app.handle().clone(),
             app.state(),
@@ -665,6 +709,7 @@ mod tests {
         feed_midi_file(
             mid.display().to_string(),
             TempoView { num: 600, den: 1 },
+            None,
             None,
             channel,
             app.handle().clone(),

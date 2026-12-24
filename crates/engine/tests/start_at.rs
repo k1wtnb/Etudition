@@ -10,7 +10,7 @@ use etudition_core::meter::Meter;
 use etudition_core::quarters::Quarters;
 use etudition_core::rules::RULES_V0;
 use etudition_core::score::read_score;
-use etudition_core::scoring::{PitchResult, RunResult};
+use etudition_core::scoring::{EndKind, PitchResult, RunResult};
 use etudition_core::timing::{Tempo, Timing, position_to_ns, span_to_ns};
 use etudition_engine::click::{ClickPlan, FakeOut};
 use etudition_engine::input::FileInput;
@@ -126,10 +126,20 @@ struct Run {
 
 /// `start` があればその位置から（MIDI はアプリの流し込みと同じ境界で切る）、なければ全曲を流す。
 fn run(start: Option<usize>, shift: i64, dir: &Path) -> (Run, Option<StartPoint>) {
+    run_to(start, None, shift, dir)
+}
+
+/// `run` の、最後の小節 `last` を指定できる形（範囲を指定した回。REQ-051）。
+fn run_to(
+    start: Option<usize>,
+    last: Option<usize>,
+    shift: i64,
+    dir: &Path,
+) -> (Run, Option<StartPoint>) {
     let (full, meter) = loaded();
     let (expansion, point) = match start {
         Some(v) => {
-            let (e, p) = full.from_visit(v).expect("始められるはず");
+            let (e, p) = full.from_visit(v, last).expect("始められるはず");
             (e, Some(p))
         }
         None => (full.clone(), None),
@@ -144,6 +154,9 @@ fn run(start: Option<usize>, shift: i64, dir: &Path) -> (Run, Option<StartPoint>
     let mut input = FileInput::new(&as_written_midi(&full, shift), &full, &t_file).unwrap();
     if point.is_some() {
         input = input.restarting(&expansion, &t, RULES_V0.match_window);
+    }
+    if let Some(next) = last.and_then(|l| full.measures.get(l + 1)) {
+        input = input.without_starts_from(position_to_ns(&t, next.start));
     }
     let setup = PracticeSetup {
         expansion,
@@ -287,8 +300,8 @@ fn whole_song_record_keeps_its_form() {
 #[test]
 fn from_visit_rejects_out_of_range() {
     let (full, _) = loaded();
-    assert!(full.from_visit(full.measures.len()).is_none());
-    let (e, p) = full.from_visit(0).unwrap();
+    assert!(full.from_visit(full.measures.len(), None).is_none());
+    let (e, p) = full.from_visit(0, None).unwrap();
     assert_eq!(p.first_ref, 0);
     assert_eq!(e.sounding.len(), full.sounding.len());
 }
@@ -297,7 +310,7 @@ fn from_visit_rejects_out_of_range() {
 fn click_plan_from_a_measure_head() {
     let (full, meter) = loaded();
     let v = second_pass(&full);
-    let (e, p) = full.from_visit(v).unwrap();
+    let (e, p) = full.from_visit(v, None).unwrap();
     let t = timing_from(meter, p.position);
     let plan = ClickPlan::from(&t, meter, &e, p.position);
     let whole = ClickPlan::new(&timing_from(meter, Quarters::ZERO), meter, &full);
@@ -310,4 +323,140 @@ fn click_plan_from_a_measure_head() {
         plan.clicks.iter().filter(|c| c.count_in).count(),
         whole.clicks.iter().filter(|c| c.count_in).count()
     );
+}
+
+/// 範囲を指定した回（REQ-051）：範囲だけを弾くと、範囲の最後の音を離したところで回が終わり、
+/// 範囲の外の音はお手本にも分母にも余分な音にも入らない。記録に終わりの小節が残る（RP-02、RP-03）。
+#[test]
+fn range_scores_only_the_chosen_measures() {
+    let (full, meter) = loaded();
+    let v = second_pass(&full);
+    let from = v - 1;
+    let dir = tmp("range");
+    let (r, p) = run_to(Some(from), Some(v), 0, &dir);
+    let p = p.unwrap();
+    let head = full.measures[from].start;
+    let next = full.measures[v + 1].start;
+    let want: Vec<usize> = (0..full.sounding.len())
+        .filter(|&i| full.sounding[i].start >= head && full.sounding[i].start < next)
+        .collect();
+    assert!(!want.is_empty() && want.len() < full.sounding.len());
+    let got: Vec<usize> = r.result.notes.iter().map(|n| n.ref_index).collect();
+    assert_eq!(got, want);
+    assert!(r.result.extras.is_empty());
+    assert_eq!(r.result.passed, Some(true));
+    assert_eq!(r.result.end.kind, EndKind::Normal);
+    let last_off = want
+        .iter()
+        .map(|&i| full.sounding[i].start + full.sounding[i].duration)
+        .max()
+        .unwrap();
+    assert_eq!(
+        r.result.end.at_ns,
+        position_to_ns(&timing_from(meter, p.position), last_off)
+    );
+    let m = |i: usize| (full.measures[i].measure_index, full.measures[i].pass);
+    let rec = |k: &str| {
+        (
+            r.json[k]["measure_index"].as_u64().unwrap() as usize,
+            r.json[k]["pass"].as_u64().unwrap() as u32,
+        )
+    };
+    assert_eq!(rec("start"), m(from));
+    assert_eq!(rec("range_end"), m(v));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn run_to_the_end_of_the_song_does_not_record_a_range_end() {
+    let (full, _) = loaded();
+    let dir = tmp("no-range-end");
+    let (r, _) = run(Some(second_pass(&full)), 0, &dir);
+    assert!(r.json.get("start").is_some());
+    assert!(r.json.get("range_end").is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn range_rejects_reversed_and_outside_ends() {
+    let (full, _) = loaded();
+    assert!(full.from_visit(2, Some(1)).is_none());
+    assert!(full.from_visit(0, Some(full.measures.len())).is_none());
+    let (e, p) = full.from_visit(1, Some(1)).unwrap();
+    assert_eq!(e.measures.len(), 1);
+    assert_eq!(
+        p.range_end.unwrap().measure_index,
+        e.measures[0].measure_index
+    );
+}
+
+/// 範囲の終わりをまたぐ音は元の長さのまま。範囲の前から鳴っている音は入らず、休符だけの小節の範囲は作れない。
+/// 範囲の最後の音を離さずに先の音を弾くと、余分な音になる。離した後の音は入らない。
+#[test]
+fn range_edges_follow_the_rules() {
+    use etudition_core::expand::{ExpandedMeasure, SoundingNote};
+    use etudition_core::perf::{PerfEvent, PerfKind};
+    use etudition_core::scoring::{RunInput, decide_end, score_run};
+    let q = |n: i64| Quarters::new(n, 1);
+    let note = |pitch: i32, start: i64, duration: i64| SoundingNote {
+        pitch,
+        start: q(start),
+        duration: q(duration),
+        is_grace: false,
+        written: Vec::new(),
+    };
+    // 4/4 の 4 小節。60 は 1〜2 小節目、62 は 2〜3 小節目にまたがる。3 小節目に始まる音はなく、4 小節目に 64
+    let full = Expansion {
+        measures: (0..4)
+            .map(|i| ExpandedMeasure {
+                measure_index: i,
+                pass: 1,
+                start: q(4 * i as i64),
+            })
+            .collect(),
+        sounding: vec![note(60, 0, 5), note(62, 5, 6), note(64, 12, 4)],
+        issues: Vec::new(),
+    };
+    assert!(full.from_visit(2, Some(2)).is_none(), "始まる音がない範囲");
+    let (e, p) = full.from_visit(1, Some(1)).unwrap();
+    assert_eq!(p.first_ref, 1);
+    assert_eq!(e.sounding, vec![note(62, 5, 6)]);
+
+    let timing = Timing {
+        tempo: Tempo::new(60, 1).unwrap(),
+        origin_ns: 0,
+    };
+    let at = |tenths: i64| tenths * 100_000_000;
+    let on = |t: i64, note: u8| PerfEvent {
+        t_ns: at(t),
+        note,
+        kind: PerfKind::On,
+        velocity: 100,
+    };
+    let off = |t: i64, note: u8| PerfEvent {
+        t_ns: at(t),
+        note,
+        kind: PerfKind::Off,
+        velocity: 0,
+    };
+    let score = |events: &[PerfEvent]| {
+        let input = RunInput {
+            reference: &e.sounding,
+            events,
+            timing,
+            rules: &RULES_V0,
+        };
+        let end = decide_end(&input, i64::MAX).unwrap();
+        (end, score_run(&input, end))
+    };
+    // 離さずに先の音を弾いた：余分な音
+    let (_, held) = score(&[on(50, 62), on(100, 64), off(110, 62), off(120, 64)]);
+    assert_eq!(held.extras.len(), 1);
+    // 離すのと同じ時刻に弾いた：終わりの時刻ちょうどの音は採点に入る（SR-21）
+    let (_, same) = score(&[on(50, 62), off(110, 62), on(110, 64), off(120, 64)]);
+    assert_eq!(same.extras.len(), 1);
+    // 離してから弾いた：回はもう終わっている
+    let (end, done) = score(&[on(50, 62), off(110, 62), on(120, 64), off(160, 64)]);
+    assert_eq!((end.kind, end.at_ns), (EndKind::Normal, at(110)));
+    assert!(done.extras.is_empty());
 }

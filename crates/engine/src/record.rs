@@ -79,7 +79,7 @@ impl From<&RunResult> for ResultRecord {
     }
 }
 
-/// 止まった位置から始めた回の始めた位置（REQ-116）。
+/// 途中から始めた回の始めた位置（REQ-116）と、範囲を指定した回の終わりの小節（REQ-051）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct StartRecord {
     /// 元の小節の文書の中の順番（0 始まり）。
@@ -99,9 +99,12 @@ pub struct RunRecord {
     pub tempo: TempoRecord,
     /// 前カウントの終わりの時刻（ns）。全曲の回は楽譜の位置 0、止まった位置から始めた回はその位置（`start`）。
     pub count_in_end_ns: i64,
-    /// 止まった位置から始めた回の始めた位置（REQ-116）。全曲の回は書かない（それまでの記録と同じ形）。
+    /// 途中から始めた回の始めた位置（REQ-116、REQ-051）。全曲の回は書かない（それまでの記録と同じ形）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start: Option<StartRecord>,
+    /// 範囲を指定した回の終わりの小節（REQ-051）。曲の終わりまでの回は書かない。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub range_end: Option<StartRecord>,
     /// 補正の値（ns。遅れを正で持つ）。
     pub correction_ns: i64,
     /// 受けた MIDI のメッセージ（回の終わりまで）。
@@ -282,6 +285,7 @@ mod tests {
             tempo: TempoRecord { num: 60, den: 1 },
             count_in_end_ns: 4_000_000_000,
             start: None,
+            range_end: None,
             correction_ns: 0,
             events: Vec::new(),
             clicks: Vec::new(),

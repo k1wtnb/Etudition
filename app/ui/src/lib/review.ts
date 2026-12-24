@@ -194,6 +194,69 @@ export function bandRows(
     .map(([pass, cells]) => ({ pass, cells }));
 }
 
+/** 誤りの割合が大きい小節の 1 つ。 */
+export type LowMeasure = {
+  measureIndex: number;
+  errors: number;
+  notes: number;
+};
+
+/** 示す小節の数（仮。計画 range-practice-plan.md の 1-2）。 */
+const LOW_MAX = 5;
+
+/**
+ * 誤りの割合（誤りの数 ÷ お手本の音の数）が大きい小節（REQ-050、Q-60）。楽譜の小節ごとに、弾いた回を合わせて数える。
+ * 誤りは、音程か音の長さを誤ったお手本の音（1 音は 1 回）と、余分な音。タイミングは入れない（Q-31 と合わせて決める）。
+ * `played` は弾いた小節の列の範囲（両端を含む）で、その外の余分な音は数えない。
+ */
+export function lowMeasures(
+  score: ScoreView,
+  result: RunResultView,
+  items: ReviewItem[],
+  played: { from: number; to: number },
+): LowMeasure[] {
+  const written = new Map(score.written.map((w) => [w.id, w.measure_index]));
+  const rows = new Map<number, LowMeasure>();
+  const row = (measureIndex: number) => {
+    const r = rows.get(measureIndex) ?? { measureIndex, errors: 0, notes: 0 };
+    rows.set(measureIndex, r);
+    return r;
+  };
+  for (const n of result.notes) {
+    const id = score.notes[n.ref_index]?.written[0]?.id;
+    const m = id === undefined ? undefined : written.get(id);
+    if (m === undefined) continue;
+    const r = row(m);
+    r.notes += 1;
+    if (
+      n.pitch !== "correct" ||
+      n.duration === "short" ||
+      n.duration === "long"
+    )
+      r.errors += 1;
+  }
+  const visits = score.measures.slice(played.from, played.to + 1);
+  for (const it of items) {
+    if (it.kind !== "extra") continue;
+    if (
+      visits.some(
+        (v) => v.measure_index === it.measureIndex && v.pass === it.pass,
+      )
+    )
+      row(it.measureIndex).errors += 1;
+  }
+  const rate = (r: LowMeasure) => r.errors / Math.max(1, r.notes);
+  return [...rows.values()]
+    .filter((r) => r.errors > 0)
+    .sort(
+      (a, b) =>
+        rate(b) - rate(a) ||
+        b.errors - a.errors ||
+        a.measureIndex - b.measureIndex,
+    )
+    .slice(0, LOW_MAX);
+}
+
 /** 止まった位置（止まった音の組の先頭の音の小節と回、小節の中の位置）。 */
 export function stopPlace(
   score: ScoreView,

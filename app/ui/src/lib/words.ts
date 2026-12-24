@@ -87,6 +87,12 @@ export const T = {
   prev: "前へ",
   next: "次へ",
   stopPos: "止まった位置",
+  range: "範囲",
+  rangeFrom: "小節目から",
+  rangeTo: "小節目まで",
+  wholeSong: "全曲に戻す",
+  changeRange: "範囲を変える",
+  lowMeasures: "誤りの割合が大きい小節",
 } as const;
 
 /** 何回目（1 始まり）。 */
@@ -103,6 +109,34 @@ export function measureWord(measureIndex: number): string {
 export function startedSentence(measureIndex: number, pass: number): string {
   return `${measureWord(measureIndex)}（${passWord(pass)}）から始めた回です。`;
 }
+
+/** 範囲を指定した回の文（全曲の回と区別する。REQ-051）。 */
+export function rangeSentence(from: number, to: number): string {
+  return from === to
+    ? `${measureWord(from)}だけの回です。`
+    : `${from + 1}〜${measureWord(to)}だけの回です。`;
+}
+
+/** 範囲の途中の止まった位置から始めた回の文（REQ-116、Q-61）。 */
+export function startedInRangeSentence(
+  measureIndex: number,
+  pass: number,
+  to: number,
+): string {
+  return `${measureWord(measureIndex)}（${passWord(pass)}）から ${measureWord(to)}までの回です。`;
+}
+
+/** 選べない範囲の知らせ（理由と、次にすること）。 */
+export const RANGE_ERROR = {
+  outside: {
+    title: "範囲の外の小節へ戻るため、始められません。",
+    detail: "繰り返しやかっこを、続けて弾ける範囲で選んでください。",
+  },
+  empty: {
+    title: "範囲に音符がないため、始められません。",
+    detail: "音符のある小節を含む範囲を選んでください。",
+  },
+} as const;
 
 /** 不合格の文（届かなかった項目の名前を並べる）。 */
 export function failSentence(names: string[]): string {

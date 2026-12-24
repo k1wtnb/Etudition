@@ -37,6 +37,7 @@ describe("Tauri のコマンドの呼び出し", () => {
     expect(name).toBe("start_practice");
     expect(args.tempo).toEqual({ num: 135, den: 2 });
     expect(args.fromVisit).toBeNull();
+    expect(args.toVisit).toBeNull();
     args.events.onmessage({ type: "note_received", note: 60, at: { ns: 1 } });
     expect(got).toEqual([{ type: "note_received", note: 60, at: { ns: 1 } }]);
   });
@@ -63,5 +64,13 @@ describe("Tauri のコマンドの呼び出し", () => {
     await feedMidiFile("a.mid", { num: 60, den: 1 }, () => {}, 7);
     expect(invoke.mock.calls[0][1].fromVisit).toBe(5);
     expect(invoke.mock.calls[1][1].fromVisit).toBe(7);
+  });
+
+  it("範囲を指定した回は toVisit も渡す（REQ-051）", async () => {
+    invoke.mockResolvedValue(undefined);
+    await startPractice({ num: 60, den: 1 }, () => {}, 5, 6);
+    await feedMidiFile("a.mid", { num: 60, den: 1 }, () => {}, 7, 9);
+    expect(invoke.mock.calls[0][1].toVisit).toBe(6);
+    expect(invoke.mock.calls[1][1].toVisit).toBe(9);
   });
 });

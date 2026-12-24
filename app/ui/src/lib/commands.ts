@@ -33,15 +33,17 @@ function channelTo(onEvent: (ev: LiveEvent) => void): Channel<LiveEvent> {
   return events;
 }
 
-/** 練習を始める（Rust の `start_practice`）。fromVisit は止まった位置から始める回の、展開した小節の列の番号（REQ-116） */
+/** 練習を始める（Rust の `start_practice`）。fromVisit は止まった位置から始める回の、toVisit は範囲を指定した回の最後の、展開した小節の列の番号（REQ-116、REQ-051） */
 export function startPractice(
   tempo: TempoView,
   onEvent: (ev: LiveEvent) => void,
   fromVisit: number | null = null,
+  toVisit: number | null = null,
 ): Promise<void> {
   return invoke<void>("start_practice", {
     tempo,
     fromVisit,
+    toVisit,
     events: channelTo(onEvent),
   });
 }
@@ -57,11 +59,13 @@ export function feedMidiFile(
   tempo: TempoView,
   onEvent: (ev: LiveEvent) => void,
   fromVisit: number | null = null,
+  toVisit: number | null = null,
 ): Promise<void> {
   return invoke<void>("feed_midi_file", {
     path,
     tempo,
     fromVisit,
+    toVisit,
     events: channelTo(onEvent),
   });
 }

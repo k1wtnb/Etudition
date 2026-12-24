@@ -13,8 +13,8 @@ let {
   measureCount: number;
   /** 止まった位置（`visit` は展開した小節の列の番号。決められなければ null）。 */
   stop?: { visit: number | null; measureIndex: number; pass: number; frac: number } | null;
-  /** 止まった位置から始めた回の始めた位置（それより前の升は弾いていない升として示す。REQ-116）。 */
-  from?: { visit: number } | null;
+  /** 途中から始めた回の弾いた小節の列（その外の升は弾いていない升として示す。REQ-116、REQ-051）。 */
+  from?: { visit: number; toVisit: number | null } | null;
 } = $props();
 
 const W = 936;
@@ -29,11 +29,12 @@ const wide = $derived(cw >= 30);
 const fit = $derived(wide ? Math.floor((cw - 25 - 5) / 8.5) + 1 : 1);
 const n = (v: number) => Math.round(v * 100) / 100;
 
-// 弾いていない升（止まった位置より後と、始めた位置より前）。弾いた順（展開した小節の列）で比べる
+// 弾いていない升（止まった位置より後と、始めた位置より前と、範囲の終わりより後）。弾いた順（展開した小節の列）で比べる
 function after(visit: number): boolean {
   return (
     (stop !== null && stop.visit !== null && visit > stop.visit) ||
-    (from !== null && visit < from.visit)
+    (from !== null &&
+      (visit < from.visit || (from.toVisit !== null && visit > from.toVisit)))
   );
 }
 </script>
